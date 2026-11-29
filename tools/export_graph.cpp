@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
     std::string index_path = dir + "/hnsw_" + tag + ".index";
     std::string graph_path = dir + "/graph_" + tag + ".bin";
 
-    auto base = read_vecs<float>(dir + "/base.fvecs");
+    auto base = read_fvecs(dir + "/base.fvecs");
     std::printf("base: %zu x %zu\n", base.n, base.d);
 
     hnswlib::L2Space space(base.d);
@@ -99,8 +99,8 @@ int main(int argc, char **argv) {
     std::printf("wrote %s\n", graph_path.c_str());
 
     // Baseline: full hnswlib search (all layers) on the validation queries.
-    auto q = read_vecs<float>(dir + "/query_val.fvecs");
-    auto gt = read_vecs<int32_t>(dir + "/gt_val.ivecs");
+    auto q = read_fvecs(dir + "/query_val.fvecs");
+    auto gt = read_ivecs(dir + "/gt_val.ivecs");
     const int k = 10;
     std::string csv = "results/hnsw_baseline_" + tag + ".csv";
     FILE *out = std::fopen(csv.c_str(), "w");

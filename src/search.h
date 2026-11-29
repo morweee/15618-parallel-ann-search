@@ -12,13 +12,13 @@ struct Candidate {
 
 struct Searcher {
     const Graph &g;
-    const Matrix<float> &base;
+    const FloatVecs &base;
     std::vector<uint32_t> visited;  // visited[v] == stamp  <=>  v seen in the current query
     uint32_t stamp = 0;
     std::vector<Candidate> list;    // sorted by dist, size <= L
     long dist_count = 0;            // distance computations, summed over queries
 
-    Searcher(const Graph &g, const Matrix<float> &base) : g(g), base(base), visited(g.n, 0) {}
+    Searcher(const Graph &g, const FloatVecs &base) : g(g), base(base), visited(g.n, 0) {}
 
     // Writes the k nearest found ids (sorted) into out. Requires k <= L.
     void search(const float *q, int L, int k, int32_t *out) {

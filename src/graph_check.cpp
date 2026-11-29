@@ -15,9 +15,9 @@ int main(int argc, char **argv) {
     std::string split = argc > 3 ? argv[3] : "val";
     std::string csv = argc > 4 ? argv[4] : "results/graph_check_" + split + ".csv";
 
-    auto base = read_vecs<float>(dir + "/base.fvecs");
-    auto q = read_vecs<float>(dir + "/query_" + split + ".fvecs");
-    auto gt = read_vecs<int32_t>(dir + "/gt_" + split + ".ivecs");
+    auto base = read_fvecs(dir + "/base.fvecs");
+    auto q = read_fvecs(dir + "/query_" + split + ".fvecs");
+    auto gt = read_ivecs(dir + "/gt_" + split + ".ivecs");
     Graph g = read_graph(argv[2]);
     if ((size_t)g.n != base.n || q.n != gt.n) {
         std::fprintf(stderr, "size mismatch: graph %d, base %zu, queries %zu, gt %zu\n",

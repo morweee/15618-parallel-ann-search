@@ -8,16 +8,25 @@
 #include <string>
 #include <vector>
 
-// Row-major matrix read from .fvecs / .ivecs (each row: int32 dim, then dim values).
-template <typename T>
-struct Matrix {
-    std::vector<T> data;
+// Vector files (.fvecs / .ivecs): each row is an int32 dim, then dim values.
+// Float vectors (base vectors, queries) and int vectors (true neighbor ids) are
+// loaded the same way; only the value type differs.
+
+// Float vectors, stored one after another: vector i starts at data[i * d].
+struct FloatVecs {
+    std::vector<float> data;
     size_t n = 0, d = 0;
-    const T *row(size_t i) const { return data.data() + i * d; }
+    const float *row(size_t i) const { return data.data() + i * d; }
 };
 
-template <typename T>
-Matrix<T> read_vecs(const std::string &path) {
+// Int vectors (ground truth): row i holds the true neighbor ids of query i.
+struct IntVecs {
+    std::vector<int32_t> data;
+    size_t n = 0, d = 0;
+    const int32_t *row(size_t i) const { return data.data() + i * d; }
+};
+
+inline FloatVecs read_fvecs(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
     if (!f) { std::perror(path.c_str()); std::exit(1); }
     int32_t dim;
@@ -25,15 +34,41 @@ Matrix<T> read_vecs(const std::string &path) {
     std::fseek(f, 0, SEEK_END);
     size_t bytes = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    size_t row_bytes = 4 + (size_t)dim * sizeof(T);
-    Matrix<T> m;
+    size_t row_bytes = 4 + (size_t)dim * sizeof(float);
+    FloatVecs m;
     m.d = dim;
     m.n = bytes / row_bytes;
     m.data.resize(m.n * m.d);
     for (size_t i = 0; i < m.n; i++) {
         int32_t di;
         if (std::fread(&di, 4, 1, f) != 1 || di != dim ||
-            std::fread(m.data.data() + i * m.d, sizeof(T), m.d, f) != m.d) {
+            std::fread(m.data.data() + i * m.d, sizeof(float), m.d, f) != m.d) {
+            std::fprintf(stderr, "%s: bad row %zu\n", path.c_str(), i);
+            std::exit(1);
+        }
+    }
+    std::fclose(f);
+    return m;
+}
+
+// Same as read_fvecs, for int32 values.
+inline IntVecs read_ivecs(const std::string &path) {
+    FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f) { std::perror(path.c_str()); std::exit(1); }
+    int32_t dim;
+    if (std::fread(&dim, 4, 1, f) != 1) { std::fprintf(stderr, "%s: empty\n", path.c_str()); std::exit(1); }
+    std::fseek(f, 0, SEEK_END);
+    size_t bytes = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    size_t row_bytes = 4 + (size_t)dim * sizeof(int32_t);
+    IntVecs m;
+    m.d = dim;
+    m.n = bytes / row_bytes;
+    m.data.resize(m.n * m.d);
+    for (size_t i = 0; i < m.n; i++) {
+        int32_t di;
+        if (std::fread(&di, 4, 1, f) != 1 || di != dim ||
+            std::fread(m.data.data() + i * m.d, sizeof(int32_t), m.d, f) != m.d) {
             std::fprintf(stderr, "%s: bad row %zu\n", path.c_str(), i);
             std::exit(1);
         }
