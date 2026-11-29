@@ -7,7 +7,7 @@ DATA     ?= data/sift
 M        ?= 16
 EFC      ?= 200
 
-BINS := bin/export_graph bin/graph_check
+BINS := bin/export_graph bin/graph_check bin/omp_search
 
 all: $(BINS)
 
@@ -22,6 +22,10 @@ bin/graph_check: src/graph_check.cpp src/search.h src/common.h
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $< -o $@
 
+bin/omp_search: src/omp_search.cpp src/search.h src/common.h
+	@mkdir -p bin
+	$(CXX) $(CXXFLAGS) $(OMP) $< -o $@
+
 # Full milestone pipeline (expects data/sift-128-euclidean.hdf5).
 data/sift-128-euclidean.hdf5:
 	@mkdir -p data
@@ -35,6 +39,11 @@ graph-check: $(BINS) $(DATA)/base.fvecs
 	./bin/export_graph $(DATA) $(M) $(EFC)
 	./bin/graph_check $(DATA) $(DATA)/graph_M$(M)_ef$(EFC).bin val results/graph_check_M$(M)_ef$(EFC)_val.csv
 
+# OpenMP thread scaling on the validation queries (run graph-check first).
+omp-check: bin/omp_search
+	@mkdir -p results
+	./bin/omp_search $(DATA) $(DATA)/graph_M$(M)_ef$(EFC).bin val results/omp_M$(M)_ef$(EFC)_val.csv
+
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
 	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
@@ -44,4 +53,4 @@ graph-check: $(BINS) $(DATA)/base.fvecs
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check clean
+.PHONY: all graph-check omp-check clean
