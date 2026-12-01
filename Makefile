@@ -6,6 +6,7 @@ HNSWLIB  := third_party/hnswlib
 DATA     ?= data/sift
 M        ?= 16
 EFC      ?= 200
+GRAPH    ?= $(DATA)/graph_M$(M)_ef$(EFC).bin
 
 BINS := bin/export_graph bin/graph_check bin/omp_search
 
@@ -37,12 +38,18 @@ $(DATA)/base.fvecs: data/sift-128-euclidean.hdf5
 graph-check: $(BINS) $(DATA)/base.fvecs
 	@mkdir -p results
 	./bin/export_graph $(DATA) $(M) $(EFC)
-	./bin/graph_check $(DATA) $(DATA)/graph_M$(M)_ef$(EFC).bin val results/graph_check_M$(M)_ef$(EFC)_val.csv
+	./bin/graph_check $(DATA) $(GRAPH) val results/graph_check_M$(M)_ef$(EFC)_val.csv
 
 # OpenMP thread scaling on the validation queries (run graph-check first).
 omp-check: bin/omp_search
 	@mkdir -p results
-	./bin/omp_search $(DATA) $(DATA)/graph_M$(M)_ef$(EFC).bin val results/omp_M$(M)_ef$(EFC)_val.csv
+	./bin/omp_search $(DATA) $(GRAPH) val scaling results/omp_M$(M)_ef$(EFC)_val.csv
+
+# CPU side of experiments A (recall vs. QPS) and B (batch size), on the test queries.
+cpu-experiments: bin/omp_search
+	@mkdir -p results
+	./bin/omp_search $(DATA) $(GRAPH) test sweep results/cpu_sweep_M$(M)_ef$(EFC)_test.csv
+	./bin/omp_search $(DATA) $(GRAPH) test batch results/cpu_batch_M$(M)_ef$(EFC)_test.csv
 
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
@@ -53,4 +60,4 @@ omp-check: bin/omp_search
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check clean
+.PHONY: all graph-check omp-check cpu-experiments clean

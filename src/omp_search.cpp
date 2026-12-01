@@ -1,9 +1,13 @@
 // OpenMP version: queries are searched in parallel, one Searcher per thread.
 // The search itself is the serial one in search.h; only the loop over queries is parallel.
 //
-// Usage: omp_search DATA_DIR GRAPH_FILE [val|test] [out.csv]
-// For each L and thread count, prints and writes recall@10, QPS, speedup over 1 thread,
-// and how many queries differ from the serial results (should be 0).
+// Usage: omp_search DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv]
+//   scaling: L = 60, 100 on 1/2/4/8 threads, all queries at once (thread scaling)
+//   sweep:   L = 10..200 on 1 and 8 threads, all queries at once (experiment A, recall vs. QPS)
+//   batch:   L = 60, 100 on 8 threads, batches of 1/32/256/1024/all queries (experiment B)
+// Every row is also checked against the serial results (mismatched queries should be 0).
+#include <algorithm>
+
 #include "search.h"
 
 #ifdef _OPENMP
@@ -42,8 +46,11 @@ static RunResult run_serial(const Graph &g, const FloatVecs &base, const FloatVe
 }
 
 // Parallel version: same searches, spread over `threads` threads.
+// Queries are handed over `batch` at a time, and a batch must finish before the next
+// one starts (like a server answering one batch of requests at a time).
+// With batch = q.n, all queries are searched in one parallel loop.
 static RunResult run_omp(const Graph &g, const FloatVecs &base, const FloatVecs &q,
-                         const IntVecs &gt, int L, int k, int threads,
+                         const IntVecs &gt, int L, int k, int threads, size_t batch,
                          std::vector<int32_t> &ids) {
     RunResult r;
     // One Searcher per thread, created before timing: each has its own visited array
@@ -55,11 +62,14 @@ static RunResult run_omp(const Graph &g, const FloatVecs &base, const FloatVecs 
     // Queries take different numbers of steps, so dynamic scheduling balances the load.
     // Each query writes only its own slice of ids, so no locking is needed.
     double recall_sum = 0, t0 = now_sec();
+    for (size_t start = 0; start < q.n; start += batch) {
+        long end = (long)std::min(q.n, start + batch);
 #pragma omp parallel for num_threads(threads) schedule(dynamic) reduction(+ : recall_sum)
-    for (long i = 0; i < (long)q.n; i++) {
-        Searcher &s = searchers[thread_id()];
-        s.search(q.row(i), L, k, &ids[i * k]);
-        recall_sum += recall_at_k(&ids[i * k], gt.row(i), k);
+        for (long i = (long)start; i < end; i++) {
+            Searcher &s = searchers[thread_id()];
+            s.search(q.row(i), L, k, &ids[i * k]);
+            recall_sum += recall_at_k(&ids[i * k], gt.row(i), k);
+        }
     }
     r.seconds = now_sec() - t0;
     r.recall = recall_sum / q.n;
@@ -79,12 +89,13 @@ static long count_mismatches(const std::vector<int32_t> &a, const std::vector<in
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [out.csv]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv]\n", argv[0]);
         return 1;
     }
     std::string dir = argv[1];
     std::string split = argc > 3 ? argv[3] : "val";
-    std::string csv = argc > 4 ? argv[4] : "results/omp_" + split + ".csv";
+    std::string mode = argc > 4 ? argv[4] : "scaling";
+    std::string csv = argc > 5 ? argv[5] : "results/omp_" + mode + "_" + split + ".csv";
 
     auto base = read_fvecs(dir + "/base.fvecs");
     auto q = read_fvecs(dir + "/query_" + split + ".fvecs");
@@ -95,39 +106,71 @@ int main(int argc, char **argv) {
                      g.n, base.n, q.n, gt.n);
         return 1;
     }
+
+    // What to run in each mode. "All queries" is written as batch = q.n.
+    std::vector<int> Ls, thread_counts;
+    std::vector<size_t> batches;
+    if (mode == "scaling") {
+        Ls = {60, 100};                 // main and high-recall settings from the graph check
+        thread_counts = {1, 2, 4, 8};   // GHC i7-9700: 8 cores, no hyperthreading
+        batches = {q.n};
+    } else if (mode == "sweep") {
+        Ls = {10, 20, 40, 60, 80, 100, 120, 150, 200};
+        thread_counts = {1, 8};
+        batches = {q.n};
+    } else if (mode == "batch") {
+        Ls = {60, 100};
+        thread_counts = {8};
+        batches = {1, 32, 256, 1024, q.n};
+    } else {
+        std::fprintf(stderr, "unknown mode %s (use scaling, sweep, or batch)\n", mode.c_str());
+        return 1;
+    }
+
 #ifndef _OPENMP
     std::printf("warning: built without OpenMP, every run uses 1 thread\n");
 #endif
-    std::printf("base %zu x %zu, %zu %s queries, graph width %d, entry %d\n",
-                base.n, base.d, q.n, split.c_str(), g.width, g.entry);
+    std::printf("base %zu x %zu, %zu %s queries, graph width %d, entry %d, mode %s\n",
+                base.n, base.d, q.n, split.c_str(), g.width, g.entry, mode.c_str());
 
     const int k = 10;
-    const int Ls[] = {60, 100};               // main and high-recall settings from the graph check
-    const int thread_counts[] = {1, 2, 4, 8}; // GHC i7-9700: 8 cores, no hyperthreading
-    const int repeats = 3;                    // keep the fastest run (GHC machines are shared)
+    const int repeats = 3;  // keep the fastest run (GHC machines are shared)
 
     FILE *out = std::fopen(csv.c_str(), "w");
     if (!out) { std::perror(csv.c_str()); return 1; }
-    std::fprintf(out, "L,threads,recall_at_10,avg_dist_computations,qps,speedup_vs_1thread,mismatched_queries\n");
+    std::fprintf(out, "L,threads,batch,recall_at_10,avg_dist_computations,qps,"
+                      "avg_batch_latency_ms,speedup_vs_serial,mismatched_queries\n");
 
     std::vector<int32_t> ref(q.n * k), ids(q.n * k);
     for (int L : Ls) {
-        RunResult serial = run_serial(g, base, q, gt, L, k, ref);
+        RunResult serial;
+        for (int rep = 0; rep < repeats; rep++) {
+            RunResult r = run_serial(g, base, q, gt, L, k, ref);
+            if (rep == 0 || r.seconds < serial.seconds) serial = r;
+        }
         std::printf("\nL = %d: serial recall@10 %.4f, %.0f QPS\n", L, serial.recall, q.n / serial.seconds);
-        std::printf("%8s %10s %12s %10s %8s %10s\n", "threads", "recall@10", "dists/query", "QPS", "speedup", "mismatch");
+        std::printf("%8s %6s %10s %12s %10s %11s %8s %9s\n", "threads", "batch", "recall@10",
+                    "dists/query", "QPS", "latency_ms", "speedup", "mismatch");
 
-        double t1 = 0;  // time with 1 thread
         for (int threads : thread_counts) {
-            RunResult best;
-            for (int rep = 0; rep < repeats; rep++) {
-                RunResult r = run_omp(g, base, q, gt, L, k, threads, ids);
-                if (rep == 0 || r.seconds < best.seconds) best = r;
+            for (size_t batch : batches) {
+                if (batch > q.n) continue;  // fewer queries than this batch size (q.n is also in the list)
+                RunResult best;
+                for (int rep = 0; rep < repeats; rep++) {
+                    RunResult r = run_omp(g, base, q, gt, L, k, threads, batch, ids);
+                    if (rep == 0 || r.seconds < best.seconds) best = r;
+                }
+                long bad = count_mismatches(ref, ids, k);
+                size_t num_batches = (q.n + batch - 1) / batch;
+                double dpq = (double)best.dist_count / q.n;
+                double qps = q.n / best.seconds;
+                double latency_ms = best.seconds / num_batches * 1000;  // average time per batch
+                double speedup = serial.seconds / best.seconds;
+                std::printf("%8d %6zu %10.4f %12.0f %10.0f %11.3f %8.2f %9ld\n", threads, batch,
+                            best.recall, dpq, qps, latency_ms, speedup, bad);
+                std::fprintf(out, "%d,%d,%zu,%.5f,%.1f,%.1f,%.4f,%.3f,%ld\n", L, threads, batch,
+                             best.recall, dpq, qps, latency_ms, speedup, bad);
             }
-            if (threads == 1) t1 = best.seconds;
-            long bad = count_mismatches(ref, ids, k);
-            double dpq = (double)best.dist_count / q.n, qps = q.n / best.seconds, speedup = t1 / best.seconds;
-            std::printf("%8d %10.4f %12.0f %10.0f %8.2f %10ld\n", threads, best.recall, dpq, qps, speedup, bad);
-            std::fprintf(out, "%d,%d,%.5f,%.1f,%.1f,%.3f,%ld\n", L, threads, best.recall, dpq, qps, speedup, bad);
         }
     }
     std::fclose(out);
