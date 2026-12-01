@@ -1,0 +1,139 @@
+"""Make the report figures from the CSVs in results/.
+
+Usage: python3 tools/plot_results.py [RESULTS_DIR] [FIGURES_DIR]
+Writes figures/recall_vs_qps.png  (experiment A)
+       figures/batch_size.png     (experiment B)
+       figures/thread_scaling.png (OpenMP thread scaling)
+
+GPU results are drawn too once these files exist (same columns as the OpenMP CSVs:
+L, batch, recall_at_10, qps, avg_batch_latency_ms):
+    results/gpu_thread_sweep_M16_ef200_test.csv, results/gpu_warp_sweep_M16_ef200_test.csv
+    results/gpu_thread_batch_M16_ef200_test.csv, results/gpu_warp_batch_M16_ef200_test.csv
+"""
+import csv
+import os
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")  # write files only, no window
+import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter, LogLocator
+
+RESULTS = sys.argv[1] if len(sys.argv) > 1 else "results"
+FIGURES = sys.argv[2] if len(sys.argv) > 2 else "figures"
+TAG = "M16_ef200"
+MAIN_L = 60  # main setting (recall >= 0.95); batch-size figure uses this L
+
+
+def read_rows(name):
+    """Rows of results/<name> as dicts of numbers, or [] if the file does not exist."""
+    path = os.path.join(RESULTS, name)
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return [{key: float(value) for key, value in row.items()} for row in csv.DictReader(f)]
+
+
+def plot_recall_vs_qps():
+    """Experiment A: recall@10 vs. queries/s, one line per version (higher and further right is better)."""
+    fig, ax = plt.subplots(figsize=(6, 4.2))
+
+    sweep = read_rows(f"cpu_sweep_{TAG}_test.csv")
+    for threads, style in [(1, "o-"), (8, "s-")]:
+        rows = [r for r in sweep if r["threads"] == threads]
+        ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], style,
+                label=f"OpenMP, {threads} thread{'s' if threads > 1 else ''}")
+
+    for kind, label in [("thread", "GPU, thread per query"), ("warp", "GPU, warp per query")]:
+        rows = read_rows(f"gpu_{kind}_sweep_{TAG}_test.csv")
+        if rows:
+            ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], "^-", label=label)
+
+    # hnswlib was measured on the 1K validation queries, so it is labeled separately.
+    hnsw = read_rows(f"hnsw_baseline_{TAG}.csv")
+    if hnsw:
+        ax.plot([r["recall_at_10"] for r in hnsw], [r["qps_1thread"] for r in hnsw], "x--",
+                color="gray", label="hnswlib, 1 thread (val queries)")
+
+    ax.set_yscale("log")
+    plain_numbers(ax.yaxis)
+    ax.set_xlabel("Recall@10")
+    ax.set_ylabel("Queries per second (log scale)")
+    ax.set_title("Recall vs. throughput, SIFT1M")
+    ax.grid(True, which="both", alpha=0.3)
+    ax.legend()
+    save(fig, "recall_vs_qps.png")
+
+
+def plot_batch_size():
+    """Experiment B: throughput and batch latency vs. batch size, at L = MAIN_L."""
+    fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4))
+
+    versions = [(f"cpu_batch_{TAG}_test.csv", "OpenMP, 8 threads", "s-"),
+                (f"gpu_thread_batch_{TAG}_test.csv", "GPU, thread per query", "^-"),
+                (f"gpu_warp_batch_{TAG}_test.csv", "GPU, warp per query", "v-")]
+    tested = set()  # batch sizes that appear in any file, used as the x ticks
+    for name, label, style in versions:
+        rows = [r for r in read_rows(name) if r["L"] == MAIN_L]
+        if not rows:
+            continue
+        batches = [r["batch"] for r in rows]
+        tested.update(batches)
+        left.plot(batches, [r["qps"] for r in rows], style, label=label)
+        right.plot(batches, [r["avg_batch_latency_ms"] for r in rows], style, label=label)
+
+    for ax in (left, right):
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_xticks(sorted(tested), [f"{b:,.0f}" for b in sorted(tested)])
+        ax.xaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
+        plain_numbers(ax.yaxis)
+        ax.set_xlabel("Batch size (queries)")
+        ax.grid(True, which="both", alpha=0.3)
+        ax.legend()
+    left.set_ylabel("Queries per second")
+    left.set_title(f"Throughput vs. batch size (L = {MAIN_L})")
+    right.set_ylabel("Time per batch (ms)")
+    right.set_title(f"Latency vs. batch size (L = {MAIN_L})")
+    save(fig, "batch_size.png")
+
+
+def plot_thread_scaling():
+    """OpenMP speedup over serial vs. number of threads, with the ideal line."""
+    rows = read_rows(f"omp_{TAG}_val.csv")
+    fig, ax = plt.subplots(figsize=(5, 4))
+    threads = sorted({r["threads"] for r in rows})
+    ax.plot(threads, threads, "--", color="gray", label="ideal")
+    for L, style in [(60, "o-"), (100, "s-")]:
+        mine = [r for r in rows if r["L"] == L]
+        ax.plot([r["threads"] for r in mine], [r["speedup_vs_serial"] for r in mine], style, label=f"L = {L}")
+    ax.set_xlabel("Threads")
+    ax.set_ylabel("Speedup over serial")
+    ax.set_title("OpenMP thread scaling, SIFT1M")
+    ax.set_xticks(threads)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    save(fig, "thread_scaling.png")
+
+
+def plain_numbers(axis):
+    """Label a log axis 20,000 instead of 2 x 10^4, with ticks at 1, 2, 5, 10, 20, 50, ..."""
+    axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
+    axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 1 else f"{v:g}"))
+    axis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
+
+
+def save(fig, name):
+    os.makedirs(FIGURES, exist_ok=True)
+    path = os.path.join(FIGURES, name)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    print("wrote", path)
+
+
+if __name__ == "__main__":
+    plot_recall_vs_qps()
+    plot_batch_size()
+    plot_thread_scaling()

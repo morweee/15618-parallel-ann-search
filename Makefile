@@ -51,6 +51,10 @@ cpu-experiments: bin/omp_search
 	./bin/omp_search $(DATA) $(GRAPH) test sweep results/cpu_sweep_M$(M)_ef$(EFC)_test.csv
 	./bin/omp_search $(DATA) $(GRAPH) test batch results/cpu_batch_M$(M)_ef$(EFC)_test.csv
 
+# Report figures from the CSVs in results/ (needs matplotlib)
+figures:
+	python3 tools/plot_results.py results figures
+
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
 	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
@@ -60,4 +64,4 @@ cpu-experiments: bin/omp_search
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments clean
+.PHONY: all graph-check omp-check cpu-experiments figures clean
