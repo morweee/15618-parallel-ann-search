@@ -109,6 +109,9 @@ inline Graph read_graph(const std::string &path) {
     return g;
 }
 
+#ifdef __CUDACC__
+__host__ __device__
+#endif
 inline float l2sq(const float *a, const float *b, size_t d) {
     float s = 0.f;
     for (size_t i = 0; i < d; i++) { float t = a[i] - b[i]; s += t * t; }

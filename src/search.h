@@ -2,6 +2,8 @@
 // Shared by the serial reference and the OpenMP version (one Searcher per thread).
 #pragma once
 
+#include <algorithm>
+
 #include "common.h"
 
 struct Candidate {

@@ -2,6 +2,11 @@
 CXX      ?= g++
 OMP      ?= -fopenmp
 CXXFLAGS ?= -O3 -march=native -std=c++17 -Wall
+NVCC     ?= nvcc
+CUDA_ARCH ?= sm_75
+CUDAFLAGS ?= -O3 -std=c++17 --fmad=false -Xcompiler=-ffp-contract=off
+CUDA_BATCH ?= 256
+CUDA_SPLIT ?= val
 HNSWLIB  := third_party/hnswlib
 DATA     ?= data/sift
 M        ?= 16
@@ -26,6 +31,10 @@ bin/graph_check: src/graph_check.cpp src/search.h src/common.h
 bin/omp_search: src/omp_search.cpp src/search.h src/common.h
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(OMP) $< -o $@
+
+bin/cuda_thread_search: src/cuda_thread_search.cu src/search.h src/common.h
+	@mkdir -p bin
+	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
 # Full milestone pipeline (expects data/sift-128-euclidean.hdf5).
 data/sift-128-euclidean.hdf5:
@@ -55,6 +64,14 @@ cpu-experiments: bin/omp_search
 figures:
 	python3 tools/plot_results.py results figures
 
+cuda-check: bin/cuda_thread_search
+	@mkdir -p results
+	./bin/cuda_thread_search $(DATA) $(GRAPH) $(CUDA_SPLIT) results/cuda_thread_M$(M)_ef$(EFC)_$(CUDA_SPLIT)_b$(CUDA_BATCH).csv $(CUDA_BATCH)
+
+cuda-warp-check: bin/cuda_thread_search
+	@mkdir -p results
+	./bin/cuda_thread_search $(DATA) $(GRAPH) $(CUDA_SPLIT) results/cuda_warp_M$(M)_ef$(EFC)_$(CUDA_SPLIT)_b$(CUDA_BATCH).csv $(CUDA_BATCH) warp
+
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
 	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
@@ -64,4 +81,4 @@ figures:
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures clean
+.PHONY: all graph-check omp-check cpu-experiments figures cuda-check cuda-warp-check clean
