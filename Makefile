@@ -41,6 +41,11 @@ bin/cuda_warp_search: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
+# Warp-per-query with lane 0 timing its serial work (experiment D); slower, only for lane-timing.
+bin/cuda_warp_lane_timing: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/common.h
+	@mkdir -p bin
+	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) -DLANE_TIMING $< -o $@
+
 # Full milestone pipeline (expects data/sift-128-euclidean.hdf5).
 data/sift-128-euclidean.hdf5:
 	@mkdir -p data
@@ -83,6 +88,18 @@ gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search
 	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch results/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch results/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 
+# Experiment D: ncu profiles of both kernels at batch 32 and full batch (see tools/profile.sh).
+profile: bin/cuda_thread_search bin/cuda_warp_search
+	sh tools/profile.sh $(DATA) $(GRAPH) $(CUDA_BLOCK)
+
+# Experiment D: how long lanes 1-31 wait for lane 0 in warp-per-query, block sizes 64/128/256.
+LANE_CSV := results/gpu_warp_lane_timing_M$(M)_ef$(EFC)_test.csv
+lane-timing: bin/cuda_warp_lane_timing
+	rm -f $(LANE_CSV)
+	for b in 64 128 256; do \
+	  LANE_TIMING_CSV=$(LANE_CSV) ./bin/cuda_warp_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b; \
+	done
+
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
 	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
@@ -92,4 +109,4 @@ gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments clean
+.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments profile lane-timing clean

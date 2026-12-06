@@ -41,4 +41,4 @@ static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, i
                                       d.bitmap_words, d.visited, d.candidates, d.ids);
 }
 
-int main(int argc, char **argv) { return gpu_main(argc, argv, "thread", launch); }
+int main(int argc, char **argv) { return gpu_main(argc, argv, "thread", launch, (const void *)search_threads, 1); }

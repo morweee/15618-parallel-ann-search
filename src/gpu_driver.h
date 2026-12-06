@@ -6,6 +6,8 @@
 //   check: L = 60, 100; block sizes 64/128/256; batches of 256 and all queries (pick the block size)
 //   sweep: L = 10..200, all queries in one batch (experiment A, recall vs. QPS)
 //   batch: L = 60, 100; batches of 1/32/256/1024/all queries (experiment B)
+//   profile: L = 60; exactly two kernel launches, a batch of 32 then all queries (experiment D,
+//            run under ncu; no warm-up or repeats so launch 0 is batch 32 and launch 1 is full)
 // QPS uses the total time per batch: copying queries in, clearing visited bitmaps, the
 // kernel, and copying ids back. Base vectors and the graph are uploaded once, before timing.
 #pragma once
@@ -105,10 +107,39 @@ static GpuResult run_gpu(LaunchFn launch, const GpuBuffers &d, const Graph &g, c
     return r;
 }
 
+// How full a launch makes the GPU, from the occupancy API (profile mode; ncu measures the rest).
+struct Occupancy {
+    int sms, regs_per_thread, blocks_per_sm;
+    double theoretical_pct;  // resident warps per SM / maximum warps per SM
+    size_t grid_blocks, sms_busy;
+    double waves;            // grid blocks / blocks the whole GPU holds at once
+    double useful_thread_pct;  // threads that own or help a query / threads launched
+};
+
+static Occupancy occupancy(const void *kernel, int block, int threads_per_query, size_t count) {
+    cudaDeviceProp p;
+    cudaFuncAttributes a;
+    Occupancy o;
+    CUDA(cudaGetDeviceProperties(&p, 0));
+    CUDA(cudaFuncGetAttributes(&a, kernel));
+    CUDA(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&o.blocks_per_sm, kernel, block, 0));
+    o.sms = p.multiProcessorCount;
+    o.regs_per_thread = a.numRegs;
+    o.theoretical_pct = 100.0 * o.blocks_per_sm * block / p.maxThreadsPerMultiProcessor;
+    size_t queries_per_block = block / threads_per_query;
+    o.grid_blocks = (count + queries_per_block - 1) / queries_per_block;
+    o.sms_busy = std::min(o.grid_blocks, (size_t)o.sms);
+    o.waves = (double)o.grid_blocks / ((size_t)o.blocks_per_sm * o.sms);
+    o.useful_thread_pct = 100.0 * count * threads_per_query / (o.grid_blocks * block);
+    return o;
+}
+
 // The whole program; `name` is "thread" or "warp" (used in output and the default CSV name).
-static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn launch) {
+// `kernel` and `threads_per_query` (1 or 32) are only used for the occupancy columns in profile mode.
+static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn launch,
+                    const void *kernel, int threads_per_query) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch] [out.csv] [block_size]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size]\n", argv[0]);
         return 1;
     }
     std::string dir = argv[1];
@@ -145,12 +176,17 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
         Ls = {60, 100};
         blocks = {block_arg};
         batches = {1, 32, 256, 1024, q.n};
+    } else if (exp == "profile") {
+        Ls = {60};
+        blocks = {block_arg};
+        batches = {32, q.n};
     } else {
-        std::fprintf(stderr, "unknown experiment %s (use check, sweep, or batch)\n", exp.c_str());
+        std::fprintf(stderr, "unknown experiment %s (use check, sweep, batch, or profile)\n", exp.c_str());
         return 1;
     }
     const int max_L = *std::max_element(Ls.begin(), Ls.end());
-    const int repeats = 3;  // keep the fastest run (GHC GPUs are shared)
+    const bool profiling = exp == "profile";
+    const int repeats = profiling ? 1 : 3;  // keep the fastest run (GHC GPUs are shared)
 
     // Upload the base vectors and graph once; size the per-query buffers for the largest batch.
     GpuBuffers d;
@@ -172,7 +208,9 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
 
     FILE *out = std::fopen(csv.c_str(), "w");
     if (!out) { std::perror(csv.c_str()); return 1; }
-    std::fprintf(out, "L,block_size,batch,queries,recall_at_10,qps,kernel_qps,avg_batch_latency_ms,mismatched_queries\n");
+    std::fprintf(out, "L,block_size,batch,queries,recall_at_10,qps,kernel_qps,avg_batch_latency_ms,mismatched_queries%s\n",
+                 profiling ? ",sms,regs_per_thread,blocks_per_sm,theoretical_occupancy_pct,grid_blocks,sms_busy,"
+                             "waves,useful_thread_pct" : "");
     std::printf("%s-per-query, base %zu x %zu, %zu %s queries, experiment %s\n",
                 name.c_str(), base.n, base.d, q.n, split.c_str(), exp.c_str());
 
@@ -195,8 +233,8 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
                 if (batch > q.n) continue;  // fewer queries than this batch size (q.n is also in the list)
                 // Small batches run one after another, so timing all queries would take minutes
                 // (one thread-per-query batch of 1 takes tens of ms). Time a prefix instead.
-                size_t n = std::min(q.n, std::max<size_t>(256, batch * 4));
-                if (!warmed_up) {  // first launch pays one-time CUDA setup costs
+                size_t n = profiling ? batch : std::min(q.n, std::max<size_t>(256, batch * 4));
+                if (!warmed_up && !profiling) {  // first launch pays one-time CUDA setup costs
                     run_gpu(launch, d, g, q, gt, ref, std::min(n, batch), batch, L, block, ids, start, stop);
                     warmed_up = true;
                 }
@@ -212,8 +250,18 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
                 total_mismatches += best.mismatches;
                 std::printf("%6d %6zu %8zu %10.4f %10.0f %10.0f %11.3f %9zu\n", block, batch, n, best.recall,
                             qps, kernel_qps, latency_ms, best.mismatches);
-                std::fprintf(out, "%d,%d,%zu,%zu,%.5f,%.1f,%.1f,%.4f,%zu\n", L, block, batch, n, best.recall,
+                std::fprintf(out, "%d,%d,%zu,%zu,%.5f,%.1f,%.1f,%.4f,%zu", L, block, batch, n, best.recall,
                              qps, kernel_qps, latency_ms, best.mismatches);
+                if (profiling) {
+                    Occupancy o = occupancy(kernel, block, threads_per_query, batch);
+                    std::printf("  occupancy: %d SMs, %d regs/thread, %d blocks/SM (%.0f%% theoretical); "
+                                "%zu blocks on %zu SMs, %.3f waves, %.0f%% of launched threads useful\n",
+                                o.sms, o.regs_per_thread, o.blocks_per_sm, o.theoretical_pct, o.grid_blocks,
+                                o.sms_busy, o.waves, o.useful_thread_pct);
+                    std::fprintf(out, ",%d,%d,%d,%.1f,%zu,%zu,%.4f,%.1f", o.sms, o.regs_per_thread, o.blocks_per_sm,
+                                 o.theoretical_pct, o.grid_blocks, o.sms_busy, o.waves, o.useful_thread_pct);
+                }
+                std::fprintf(out, "\n");
             }
         }
     }
