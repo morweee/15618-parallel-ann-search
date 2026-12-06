@@ -1,0 +1,29 @@
+metric,unit,thread_batch32,thread_full,warp_batch32,warp_full
+kernel_time,ms,50.5,153.6,3.08,52.61
+grid_blocks,blocks,1,141,16,4500
+waves_per_sm,waves,0,0.19,0.02,6.11
+registers_per_thread,registers,58,58,46,46
+theoretical_occupancy,%,100,100,100,100
+achieved_occupancy,%,3.13,18.57,5.82,85.36
+achieved_warps_per_sm,warps,1,5.94,1.86,27.32
+no_eligible_warp,% of cycles,89.66,93.83,87.29,68.08
+issue_slots_busy,%,2.59,6,5.93,31.63
+active_threads_per_warp,of 32,5.92,5.81,13.64,13.53
+not_predicated_off_threads_per_warp,of 32,5.84,5.73,9.73,9.65
+branch_efficiency,%,96.46,96.52,93.74,93.82
+divergent_branches_per_scheduler,branches,76.38,22376,507.8,145989
+warp_cycles_per_issued_instruction,cycles,9.67,24.69,7.85,21.39
+l1_hit_rate,%,92.78,88.89,82.61,71.55
+l2_hit_rate,%,83.42,75.73,60.3,66.6
+dram_throughput,% of peak,0.11,19.88,1.65,36.55
+memory_throughput,% of peak,0.32,30.24,3.22,54.48
+compute_throughput,% of peak,0.12,11.67,3.22,54.48
+sm_active,% of cycles,2.16,89.67,30.62,96.93
+sectors_per_global_load,sectors,5.741,5.651,1.572,1.565
+dram_read,GB,0.02256,11.34,0.02101,7.464
+global_memory_wait_share,% of cycles between instructions,68.2,77.9,45,70.6
+uncoalesced_excess_sectors,% of global sectors,77,77,0,0
+lanes_1_31_idle,% of cycles,,,61.68,80.62
+lane0_insert,% of cycles,,,42.41,66.21
+lane0_visited_check,% of cycles,,,18.76,13.7
+lane0_select_next,% of cycles,,,0.51,0.71

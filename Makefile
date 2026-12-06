@@ -100,6 +100,10 @@ lane-timing: bin/cuda_warp_lane_timing
 	  LANE_TIMING_CSV=$(LANE_CSV) ./bin/cuda_warp_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b; \
 	done
 
+# Experiment D table: ncu exports + lane timing -> results/profile_summary_M$(M)_ef$(EFC)_test.csv
+profile-summary:
+	python3 tools/profile_summary.py results/profile $(LANE_CSV) results/profile_summary_M$(M)_ef$(EFC)_test.csv
+
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
 	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
@@ -109,4 +113,4 @@ lane-timing: bin/cuda_warp_lane_timing
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments profile lane-timing clean
+.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments profile lane-timing profile-summary clean

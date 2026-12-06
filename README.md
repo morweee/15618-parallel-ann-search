@@ -38,6 +38,7 @@ make cuda-check         # both CUDA kernels vs. serial, block sizes 64/128/256 (
 make gpu-experiments    # CUDA recall vs. QPS sweep and batch sizes (test queries); CUDA_BLOCK=64 by default
 make profile            # experiment D: ncu reports for both kernels at batch 32 and full batch
 make lane-timing        # experiment D: how long lanes 1-31 wait for lane 0 in warp-per-query
+make profile-summary    # experiment D: one table from the two above (results/profile_summary_*.csv)
 make figures            # plots from results/ into figures/
 ```
 
