@@ -31,17 +31,18 @@ Detailed task checklist and work split: [PLAN.md](PLAN.md)
 On a GHC machine:
 
 ```
-make graph-check    # downloads SIFT1M (~500 MB), converts it, builds and exports the graph, sweeps L
-make cuda-check       # thread-per-query
-make cuda-warp-check  # warp-per-query
+make graph-check         # downloads SIFT1M (~500 MB), converts it, builds and exports the graph, sweeps L
+make omp-check          # OpenMP thread scaling (validation queries)
+make cpu-experiments    # OpenMP recall vs. QPS sweep and batch sizes (test queries)
+make cuda-check         # both CUDA kernels vs. serial, block sizes 64/128/256 (validation queries)
+make gpu-experiments    # CUDA recall vs. QPS sweep and batch sizes (test queries); CUDA_BLOCK=64 by default
+make figures            # plots from results/ into figures/
 ```
 
-Both CUDA targets compare top-10 IDs against serial at `L=60` and `L=100` with 64, 128,
-and 256 threads per block. They default to the validation set, 256 queries per batch, and
-`CUDA_ARCH=sm_75`. Set `CUDA_SPLIT=test` or `CUDA_BATCH=32` to change the run. Each query
+The CUDA build uses CUDA 11.7 and `g++-11` automatically when they exist (GHC). Each query
 has a global-memory visited bitmap. In warp-per-query mode, 32 lanes cooperate on each
-distance and lane 0 updates the candidate list.
-The CSV reports kernel time and total query time across all batches. Total time includes
-query/result copies and clearing the bitmaps. The base vectors and graph are uploaded once.
+distance and lane 0 updates the candidate list. GPU QPS uses total time per batch: copying
+queries in, clearing the bitmaps, the kernel, and copying ids back. The base vectors and the
+graph are uploaded once, before timing.
 
 Outputs go to `results/`. On macOS without OpenMP, build with `make OMP=`.

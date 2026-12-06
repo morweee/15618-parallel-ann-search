@@ -2,11 +2,12 @@
 CXX      ?= g++
 OMP      ?= -fopenmp
 CXXFLAGS ?= -O3 -march=native -std=c++17 -Wall
-NVCC     ?= nvcc
+# CUDA: on GHC use CUDA 11.7, which only accepts gcc <= 11, so build host code with g++-11.
+NVCC     ?= $(if $(wildcard /usr/local/cuda-11.7/bin/nvcc),/usr/local/cuda-11.7/bin/nvcc,nvcc)
+CUDA_CXX ?= $(shell command -v g++-11 2>/dev/null)
 CUDA_ARCH ?= sm_75
-CUDAFLAGS ?= -O3 -std=c++17 --fmad=false -Xcompiler=-ffp-contract=off
-CUDA_BATCH ?= 256
-CUDA_SPLIT ?= val
+CUDAFLAGS ?= -O3 -std=c++17 --fmad=false -Xcompiler=-ffp-contract=off $(if $(CUDA_CXX),-ccbin $(CUDA_CXX))
+CUDA_BLOCK ?= 64
 HNSWLIB  := third_party/hnswlib
 DATA     ?= data/sift
 M        ?= 16
@@ -32,7 +33,11 @@ bin/omp_search: src/omp_search.cpp src/search.h src/common.h
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) $(OMP) $< -o $@
 
-bin/cuda_thread_search: src/cuda_thread_search.cu src/search.h src/common.h
+bin/cuda_thread_search: src/cuda_thread_search.cu src/gpu_driver.h src/search.h src/common.h
+	@mkdir -p bin
+	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
+
+bin/cuda_warp_search: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/common.h
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
@@ -64,13 +69,19 @@ cpu-experiments: bin/omp_search
 figures:
 	python3 tools/plot_results.py results figures
 
-cuda-check: bin/cuda_thread_search
+# GPU correctness and block-size check on the validation queries (both kernels).
+cuda-check: bin/cuda_thread_search bin/cuda_warp_search
 	@mkdir -p results
-	./bin/cuda_thread_search $(DATA) $(GRAPH) $(CUDA_SPLIT) results/cuda_thread_M$(M)_ef$(EFC)_$(CUDA_SPLIT)_b$(CUDA_BATCH).csv $(CUDA_BATCH)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) val check results/gpu_thread_check_M$(M)_ef$(EFC)_val.csv
+	./bin/cuda_warp_search $(DATA) $(GRAPH) val check results/gpu_warp_check_M$(M)_ef$(EFC)_val.csv
 
-cuda-warp-check: bin/cuda_thread_search
+# GPU side of experiments A (recall vs. QPS) and B (batch size), on the test queries.
+gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search
 	@mkdir -p results
-	./bin/cuda_thread_search $(DATA) $(GRAPH) $(CUDA_SPLIT) results/cuda_warp_M$(M)_ef$(EFC)_$(CUDA_SPLIT)_b$(CUDA_BATCH).csv $(CUDA_BATCH) warp
+	./bin/cuda_thread_search $(DATA) $(GRAPH) test sweep results/gpu_thread_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	./bin/cuda_warp_search $(DATA) $(GRAPH) test sweep results/gpu_warp_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch results/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch results/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
@@ -81,4 +92,4 @@ cuda-warp-check: bin/cuda_thread_search
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures cuda-check cuda-warp-check clean
+.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments clean

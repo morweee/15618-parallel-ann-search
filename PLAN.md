@@ -39,9 +39,9 @@ Working checklist for the project. Check items off as they are done and update t
 - [ ] Check OpenMP results match serial exactly, query by query
 
 ## 6. GPU versions
-- [x] Visited sets: one global-memory bitmap per query (125 KB on SIFT1M), reused across batches of 256 by default
-- [x] Thread-per-query kernel: graph and candidate lists in global memory. The SIFT1M validation top-10 IDs match serial at L = 60 and 100 on the local GPU
-- [x] Warp-per-query kernel: 32 lanes split each distance and lane 0 updates the candidate list. SIFT1M validation and test top-10 IDs match serial at L = 60 and 100 on the local GPU
+- [x] Visited sets: one global-memory bitmap per query (125 KB on SIFT1M), reused across batches
+- [x] Thread-per-query kernel: graph and candidate lists in global memory. The SIFT1M validation top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
+- [x] Warp-per-query kernel: 32 lanes split each distance and lane 0 updates the candidate list. SIFT1M validation and test top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
 - [ ] Test block sizes (64 / 128 / 256) before the main experiments
 - [ ] Run `nvidia-smi` before every timing run (GHC GPUs are shared)
 

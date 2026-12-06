@@ -1,0 +1,82 @@
+// CUDA warp-per-query version: each warp of 32 threads searches one query.
+// The 32 lanes split each distance computation; lane 0 checks visited and updates the candidate list.
+// Shared setup, timing, and the check against serial are in gpu_driver.h.
+#include "gpu_driver.h"
+
+__device__ float warp_l2sq(const float *q, const float *v, size_t dim, int lane) {
+    float sum = 0;
+    for (size_t i = lane; i < dim; i += warp_width) {
+        float diff = q[i] - v[i];
+        sum += diff * diff;
+    }
+    for (int offset = warp_width / 2; offset > 0; offset /= 2) {
+        sum += __shfl_down_sync(warp_mask, sum, offset);
+    }
+    return sum;
+}
+
+__global__ void search_warps(const float *base, const int32_t *adj, int width,
+                             int32_t entry, const float *queries, size_t dim,
+                             int count, int L, size_t bitmap_words,
+                             uint32_t *bitmaps, Candidate *candidates, int32_t *ids) {
+    size_t qi = (size_t)blockIdx.x * (blockDim.x / warp_width) + threadIdx.x / warp_width;
+    int lane = threadIdx.x % warp_width;
+    if (qi >= (size_t)count) return;
+
+    const float *q = queries + qi * dim;
+    uint32_t *visited = bitmaps + qi * bitmap_words;
+    Candidate *list = candidates + qi * (L + 1);
+    float dist = warp_l2sq(q, base + (size_t)entry * dim, dim, lane);
+    int size = 1, pos = 0;
+
+    // Lane 0 owns the search state and broadcasts work to the warp.
+    if (lane == 0) {
+        mark_visited(visited, entry);
+        list[0] = {dist, entry, false};
+    }
+    while (true) {
+        int32_t current = -1;
+        if (lane == 0) {
+            while (pos < size && list[pos].expanded) pos++;
+            if (pos < size) {
+                list[pos].expanded = true;
+                current = list[pos].id;
+            }
+        }
+        current = __shfl_sync(warp_mask, current, 0);
+        if (current < 0) break;
+
+        const int32_t *neighbors = adj + (size_t)current * width;
+        int next = pos + 1;
+        constexpr int32_t seen = -2;
+        for (int j = 0; j < width; j++) {
+            int32_t v = -1;
+            if (lane == 0) {
+                v = neighbors[j];
+                if (v >= 0 && mark_visited(visited, v)) v = seen;
+            }
+            v = __shfl_sync(warp_mask, v, 0);
+            if (v == seen) continue;
+            if (v < 0) break;
+
+            dist = warp_l2sq(q, base + (size_t)v * dim, dim, lane);
+            if (lane == 0) {
+                int i = insert_candidate(list, size, L, v, dist);
+                if (i < next) next = i;
+            }
+        }
+        if (lane == 0) pos = next;
+    }
+    if (lane == 0) {
+        for (int i = 0; i < k; i++) ids[qi * k + i] = i < size ? list[i].id : -1;
+    }
+}
+
+static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, int L, int block) {
+    int warps = block / warp_width;  // one warp per query
+    int blocks = (count - 1) / warps + 1;
+    search_warps<<<blocks, block>>>(d.base, d.adj, g.width, g.entry, d.queries, dim, count, L,
+                                    d.bitmap_words, d.visited, d.candidates, d.ids);
+}
+
+int main(int argc, char **argv) { return gpu_main(argc, argv, "warp", launch); }
