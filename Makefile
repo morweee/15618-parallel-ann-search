@@ -24,6 +24,9 @@ NVAL     := 200
 L_SWEEP  ?= 10,20,40,60,80,100,150,200,300,400,600,800
 # Graph check (Dec 6): recall@10 0.959 at L = 400 and 0.973 at L = 600 on validation.
 L_MAIN   ?= 400,600
+# Thread-per-query takes seconds per query on GIST1M (a batch of 1 ran 7+ hours without
+# finishing on Dec 7), so its batch experiment skips batches of 1 and 32 here.
+THREAD_BATCHES ?= 256,800
 else
 HDF5_NAME := sift-128-euclidean
 NVAL     := 1000
@@ -130,7 +133,7 @@ gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search shared-experiments
 	@mkdir -p $(OUT)
 	./bin/cuda_thread_search $(DATA) $(GRAPH) test sweep $(OUT)/gpu_thread_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_SWEEP)
 	./bin/cuda_warp_search $(DATA) $(GRAPH) test sweep $(OUT)/gpu_warp_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_SWEEP)
-	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN) $(THREAD_BATCHES)
 	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN)
 
 # Only the shared-memory warp version: its check, then sweep and batch sizes on the test queries.

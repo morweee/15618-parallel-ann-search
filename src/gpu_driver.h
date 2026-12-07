@@ -2,14 +2,15 @@
 // device helpers used by both kernels, GPU buffers, timing, the check against serial, and main.
 // Each version only supplies its kernel and a launch function.
 //
-// Usage: <binary> DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size] [L list]
+// Usage: <binary> DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size] [L list] [batch list]
 //   check: L = 60, 100; block sizes 64/128/256; batches of 256 and all queries (pick the block size)
 //   sweep: L = 10..200, all queries in one batch (experiment A, recall vs. QPS)
 //   batch: L = 60, 100; batches of 1/32/256/800/1024/all queries (experiment B)
 //   profile: L = 60; exactly two kernel launches, a batch of 32 then all queries (experiment D,
 //            run under ncu; no warm-up or repeats so launch 0 is batch 32 and launch 1 is full)
 // The L values above are the SIFT1M defaults; an L list such as 60,100 replaces them
-// (profile uses only its first value).
+// (profile uses only its first value). A batch list such as 256,800 replaces the batch sizes of
+// the batch experiment (used for thread-per-query on GIST1M, where a batch of 1 takes seconds).
 // QPS uses the total time per batch: copying queries in, clearing visited bitmaps, the
 // kernel, and copying ids back. Base vectors and the graph are uploaded once, before timing.
 #pragma once
@@ -141,7 +142,7 @@ static Occupancy occupancy(const void *kernel, int block, int threads_per_query,
 static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn launch,
                     const void *kernel, int threads_per_query) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size] [L list]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size] [L list] [batch list]\n", argv[0]);
         return 1;
     }
     std::string dir = argv[1];
@@ -150,6 +151,7 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
     std::string csv = argc > 5 ? argv[5] : "results/gpu_" + name + "_" + exp + "_" + split + ".csv";
     int block_arg = argc > 6 ? std::atoi(argv[6]) : 64;
     std::vector<int> L_arg = argc > 7 ? parse_ints(argv[7]) : std::vector<int>();
+    std::vector<int> batch_arg = argc > 8 ? parse_ints(argv[8]) : std::vector<int>();
     if (block_arg < warp_width || block_arg % warp_width != 0 || block_arg > 1024) {
         std::fprintf(stderr, "block_size must be a multiple of 32, at most 1024\n");
         return 1;
@@ -179,6 +181,7 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
         Ls = {60, 100};
         blocks = {block_arg};
         batches = batch_sizes(q.n);
+        if (!batch_arg.empty()) batches.assign(batch_arg.begin(), batch_arg.end());
     } else if (exp == "profile") {
         Ls = {60};
         blocks = {block_arg};
