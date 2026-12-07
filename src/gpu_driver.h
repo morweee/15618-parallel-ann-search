@@ -186,7 +186,7 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
     }
     const int max_L = *std::max_element(Ls.begin(), Ls.end());
     const bool profiling = exp == "profile";
-    const int repeats = profiling ? 1 : 3;  // keep the fastest run (GHC GPUs are shared)
+    const int repeats = profiling ? 1 : 5;  // keep the fastest run (GHC GPUs are shared)
 
     // Upload the base vectors and graph once; size the per-query buffers for the largest batch.
     GpuBuffers d;
@@ -217,7 +217,6 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
     Searcher serial(g, base);
     std::vector<int32_t> ref(q.n * k), ids(q.n * k);
     size_t total_mismatches = 0;
-    bool warmed_up = false;
     for (int L : Ls) {
         double serial_recall = 0;
         for (size_t i = 0; i < q.n; i++) {
@@ -234,9 +233,14 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
                 // Small batches run one after another, so timing all queries would take minutes
                 // (one thread-per-query batch of 1 takes tens of ms). Time a prefix instead.
                 size_t n = profiling ? batch : std::min(q.n, std::max<size_t>(256, batch * 4));
-                if (!warmed_up && !profiling) {  // first launch pays one-time CUDA setup costs
-                    run_gpu(launch, d, g, q, gt, ref, std::min(n, batch), batch, L, block, ids, start, stop);
-                    warmed_up = true;
+                if (!profiling) {
+                    // Warm up before timing every setting: the first launch pays one-time CUDA setup
+                    // costs, and while the CPU computes the serial reference the idle GPU lowers its
+                    // clock. Short runs (30-60 ms) then measured 13-22% slow, so keep the GPU busy
+                    // with this same setting for at least 0.5 s first.
+                    double warm_start = now_sec();
+                    do run_gpu(launch, d, g, q, gt, ref, n, batch, L, block, ids, start, stop);
+                    while (now_sec() - warm_start < 0.5);
                 }
                 GpuResult best;
                 for (int rep = 0; rep < repeats; rep++) {
