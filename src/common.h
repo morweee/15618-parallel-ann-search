@@ -131,3 +131,26 @@ inline double now_sec() {
     using namespace std::chrono;
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
+
+// "60,100" -> {60, 100}. L lists are given on the command line so each dataset can use its own.
+inline std::vector<int> parse_ints(const std::string &s) {
+    std::vector<int> v;
+    size_t start = 0;
+    while (start < s.size()) {
+        size_t comma = s.find(',', start);
+        if (comma == std::string::npos) comma = s.size();
+        v.push_back(std::atoi(s.substr(start, comma - start).c_str()));
+        start = comma + 1;
+    }
+    return v;
+}
+
+// Batch sizes for experiment B, ending with n (all queries). 800 is all GIST1M test queries, so
+// both datasets have a batch of 800 for experiment C; sizes of n or more are left out.
+inline std::vector<size_t> batch_sizes(size_t n) {
+    std::vector<size_t> b;
+    for (int s : {1, 32, 256, 800, 1024})
+        if ((size_t)s < n) b.push_back(s);
+    b.push_back(n);
+    return b;
+}

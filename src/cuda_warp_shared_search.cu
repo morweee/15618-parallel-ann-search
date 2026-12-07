@@ -82,7 +82,20 @@ static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, i
     int warps = block / warp_width;  // one warp per query
     int blocks = (count - 1) / warps + 1;
     // Shared memory per block: one list per warp, sized for this L (1.5 KB at L = 60, block 64).
+    // Above 48 KB (large L on GIST1M with 8 warps per block) CUDA needs explicit permission,
+    // up to the GPU's per-block limit (64 KB on the RTX 2080).
     size_t shared_bytes = (size_t)warps * (L + 1) * sizeof(Candidate);
+    if (shared_bytes > 48 * 1024) {
+        int max_bytes = 0;
+        CUDA(cudaDeviceGetAttribute(&max_bytes, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0));
+        if (shared_bytes > (size_t)max_bytes) {
+            std::fprintf(stderr, "L = %d with block %d needs %zu bytes of shared memory, over the %d limit\n",
+                         L, block, shared_bytes, max_bytes);
+            std::exit(1);
+        }
+        CUDA(cudaFuncSetAttribute(search_warps_shared, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                  (int)shared_bytes));
+    }
     search_warps_shared<<<blocks, block, shared_bytes>>>(d.base, d.adj, g.width, g.entry, d.queries, dim,
                                                          count, L, d.bitmap_words, d.visited, d.ids);
 }

@@ -9,10 +9,34 @@ CUDA_ARCH ?= sm_75
 CUDAFLAGS ?= -O3 -std=c++17 --fmad=false -Xcompiler=-ffp-contract=off $(if $(CUDA_CXX),-ccbin $(CUDA_CXX))
 CUDA_BLOCK ?= 64
 HNSWLIB  := third_party/hnswlib
-DATA     ?= data/sift
 M        ?= 16
 EFC      ?= 200
+
+# Dataset: SIFT1M by default, GIST1M with `make DATASET=gist ...`. Each dataset keeps its own
+# data (data/<dataset>), results (results/<dataset>) and figures (figures/<dataset>).
+#   NVAL     validation queries (the rest are test queries)
+#   L_SWEEP  L values for the graph check, the hnswlib baseline and experiment A
+#   L_MAIN   main L (recall >= 0.95 on validation) and a high-recall L, for scaling, batch, check
+DATASET  ?= sift
+ifeq ($(DATASET),gist)
+HDF5_NAME := gist-960-euclidean
+NVAL     := 200
+L_SWEEP  ?= 10,20,40,60,80,100,150,200,300,400,600,800
+L_MAIN   ?=
+else
+HDF5_NAME := sift-128-euclidean
+NVAL     := 1000
+L_SWEEP  ?= 10,20,40,60,80,100,120,150,200
+L_MAIN   ?= 60,100
+endif
+DATA     ?= data/$(DATASET)
+OUT      ?= results/$(DATASET)
+FIG      ?= figures/$(DATASET)
 GRAPH    ?= $(DATA)/graph_M$(M)_ef$(EFC).bin
+comma    := ,
+L_FIRST   = $(firstword $(subst $(comma), ,$(L_MAIN)))
+# Experiments that use L_MAIN stop here until it is set (pick it from the graph check first).
+NEED_L_MAIN = $(if $(L_MAIN),,$(error set L_MAIN for $(DATASET), e.g. make DATASET=$(DATASET) L_MAIN=400,600 ...))
 
 BINS := bin/export_graph bin/graph_check bin/omp_search
 
@@ -50,71 +74,91 @@ bin/cuda_warp_lane_timing: src/cuda_warp_search.cu src/gpu_driver.h src/search.h
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) -DLANE_TIMING $< -o $@
 
-# Full milestone pipeline (expects data/sift-128-euclidean.hdf5).
-data/sift-128-euclidean.hdf5:
+# Data: download the ANN-Benchmarks file and convert it (see tools/convert_hdf5.py).
+data/$(HDF5_NAME).hdf5:
 	@mkdir -p data
-	curl -L -o $@ http://ann-benchmarks.com/sift-128-euclidean.hdf5
+	curl -L -o $@ http://ann-benchmarks.com/$(HDF5_NAME).hdf5
 
-$(DATA)/base.fvecs: data/sift-128-euclidean.hdf5
-	python3 tools/convert_hdf5.py $< $(DATA) --val 1000
+$(DATA)/base.fvecs: data/$(HDF5_NAME).hdf5
+	python3 tools/convert_hdf5.py $< $(DATA) --val $(NVAL)
 
+# Graph check: build the index and export the graph (an existing graph is kept), hnswlib
+# baseline, then the bottom-layer-only search over L_SWEEP on the validation queries.
 graph-check: $(BINS) $(DATA)/base.fvecs
-	@mkdir -p results
-	./bin/export_graph $(DATA) $(M) $(EFC)
-	./bin/graph_check $(DATA) $(GRAPH) val results/graph_check_M$(M)_ef$(EFC)_val.csv
+	@mkdir -p $(OUT)
+	./bin/export_graph $(DATA) $(M) $(EFC) $(OUT) $(L_SWEEP)
+	./bin/graph_check $(DATA) $(GRAPH) val $(OUT)/graph_check_M$(M)_ef$(EFC)_val.csv $(L_SWEEP)
+
+# Only the full-hnswlib baseline (validation and test queries, 1 and 8 threads).
+hnsw-baseline: bin/export_graph $(DATA)/base.fvecs
+	@mkdir -p $(OUT)
+	./bin/export_graph $(DATA) $(M) $(EFC) $(OUT) $(L_SWEEP)
 
 # OpenMP thread scaling on the validation queries (run graph-check first).
 omp-check: bin/omp_search
-	@mkdir -p results
-	./bin/omp_search $(DATA) $(GRAPH) val scaling results/omp_M$(M)_ef$(EFC)_val.csv
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
+	./bin/omp_search $(DATA) $(GRAPH) val scaling $(OUT)/omp_M$(M)_ef$(EFC)_val.csv $(L_MAIN)
 
 # CPU side of experiments A (recall vs. QPS) and B (batch size), on the test queries.
 cpu-experiments: bin/omp_search
-	@mkdir -p results
-	./bin/omp_search $(DATA) $(GRAPH) test sweep results/cpu_sweep_M$(M)_ef$(EFC)_test.csv
-	./bin/omp_search $(DATA) $(GRAPH) test batch results/cpu_batch_M$(M)_ef$(EFC)_test.csv
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
+	./bin/omp_search $(DATA) $(GRAPH) test sweep $(OUT)/cpu_sweep_M$(M)_ef$(EFC)_test.csv $(L_SWEEP)
+	./bin/omp_search $(DATA) $(GRAPH) test batch $(OUT)/cpu_batch_M$(M)_ef$(EFC)_test.csv $(L_MAIN)
 
-# Report figures from the CSVs in results/ (needs matplotlib)
+# Report figures for one dataset, and the SIFT1M vs. GIST1M figure (experiment C); need matplotlib.
 figures:
-	python3 tools/plot_results.py results figures
+	$(NEED_L_MAIN)
+	python3 tools/plot_results.py $(OUT) $(FIG) $(DATASET) $(L_FIRST)
 
-# GPU correctness and block-size check on the validation queries (both kernels).
+compare-figure:
+	python3 tools/plot_compare.py results figures
+
+# GPU correctness and block-size check on the validation queries (all three kernels).
 cuda-check: bin/cuda_thread_search bin/cuda_warp_search bin/cuda_warp_shared_search
-	@mkdir -p results
-	./bin/cuda_thread_search $(DATA) $(GRAPH) val check results/gpu_thread_check_M$(M)_ef$(EFC)_val.csv
-	./bin/cuda_warp_search $(DATA) $(GRAPH) val check results/gpu_warp_check_M$(M)_ef$(EFC)_val.csv
-	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check results/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) val check $(OUT)/gpu_thread_check_M$(M)_ef$(EFC)_val.csv $(CUDA_BLOCK) $(L_MAIN)
+	./bin/cuda_warp_search $(DATA) $(GRAPH) val check $(OUT)/gpu_warp_check_M$(M)_ef$(EFC)_val.csv $(CUDA_BLOCK) $(L_MAIN)
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check $(OUT)/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv $(CUDA_BLOCK) $(L_MAIN)
 
 # GPU side of experiments A (recall vs. QPS) and B (batch size), on the test queries.
 gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search shared-experiments
-	@mkdir -p results
-	./bin/cuda_thread_search $(DATA) $(GRAPH) test sweep results/gpu_thread_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
-	./bin/cuda_warp_search $(DATA) $(GRAPH) test sweep results/gpu_warp_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
-	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch results/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
-	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch results/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) test sweep $(OUT)/gpu_thread_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_SWEEP)
+	./bin/cuda_warp_search $(DATA) $(GRAPH) test sweep $(OUT)/gpu_warp_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_SWEEP)
+	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN)
+	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN)
 
 # Only the shared-memory warp version: its check, then sweep and batch sizes on the test queries.
 shared-experiments: bin/cuda_warp_shared_search
-	@mkdir -p results
-	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check results/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv
-	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test sweep results/gpu_warp_shared_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
-	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test batch results/gpu_warp_shared_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check $(OUT)/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv $(CUDA_BLOCK) $(L_MAIN)
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test sweep $(OUT)/gpu_warp_shared_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_SWEEP)
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test batch $(OUT)/gpu_warp_shared_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK) $(L_MAIN)
 
-# Experiment D: ncu profiles of both kernels at batch 32 and full batch (see tools/profile.sh).
+# Experiment D: ncu profiles of both kernels at batch 32 and full batch, at the main L
+# (see tools/profile.sh).
 profile: bin/cuda_thread_search bin/cuda_warp_search
-	sh tools/profile.sh $(DATA) $(GRAPH) $(CUDA_BLOCK)
+	$(NEED_L_MAIN)
+	RESULTS=$(OUT) L=$(L_FIRST) sh tools/profile.sh $(DATA) $(GRAPH) $(CUDA_BLOCK)
 
 # Experiment D: how long lanes 1-31 wait for lane 0 in warp-per-query, block sizes 64/128/256.
-LANE_CSV := results/gpu_warp_lane_timing_M$(M)_ef$(EFC)_test.csv
+LANE_CSV = $(OUT)/gpu_warp_lane_timing_M$(M)_ef$(EFC)_test.csv
 lane-timing: bin/cuda_warp_lane_timing
+	$(NEED_L_MAIN)
+	@mkdir -p $(OUT)
 	rm -f $(LANE_CSV)
 	for b in 64 128 256; do \
-	  LANE_TIMING_CSV=$(LANE_CSV) ./bin/cuda_warp_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b; \
+	  LANE_TIMING_CSV=$(LANE_CSV) ./bin/cuda_warp_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b $(L_FIRST); \
 	done
 
-# Experiment D table: ncu exports + lane timing -> results/profile_summary_M$(M)_ef$(EFC)_test.csv
+# Experiment D table: ncu exports + lane timing -> results/<dataset>/profile_summary_M$(M)_ef$(EFC)_test.csv
 profile-summary:
-	python3 tools/profile_summary.py results/profile $(LANE_CSV) results/profile_summary_M$(M)_ef$(EFC)_test.csv
+	python3 tools/profile_summary.py $(OUT)/profile $(LANE_CSV) $(OUT)/profile_summary_M$(M)_ef$(EFC)_test.csv
 
 # Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
 %.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
@@ -125,4 +169,4 @@ profile-summary:
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments shared-experiments profile lane-timing profile-summary clean
+.PHONY: all graph-check hnsw-baseline omp-check cpu-experiments figures compare-figure cuda-check gpu-experiments shared-experiments profile lane-timing profile-summary clean

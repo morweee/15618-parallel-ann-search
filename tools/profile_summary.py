@@ -9,9 +9,9 @@ import csv
 import re
 import sys
 
-profile_dir = sys.argv[1] if len(sys.argv) > 1 else "results/profile"
-lane_csv = sys.argv[2] if len(sys.argv) > 2 else "results/gpu_warp_lane_timing_M16_ef200_test.csv"
-out_csv = sys.argv[3] if len(sys.argv) > 3 else "results/profile_summary_M16_ef200_test.csv"
+profile_dir = sys.argv[1] if len(sys.argv) > 1 else "results/sift/profile"
+lane_csv = sys.argv[2] if len(sys.argv) > 2 else "results/sift/gpu_warp_lane_timing_M16_ef200_test.csv"
+out_csv = sys.argv[3] if len(sys.argv) > 3 else "results/sift/profile_summary_M16_ef200_test.csv"
 
 COLUMNS = [("thread", "0", "thread_batch32"), ("thread", "1", "thread_full"),
            ("warp", "0", "warp_batch32"), ("warp", "1", "warp_full")]

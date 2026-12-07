@@ -1,19 +1,21 @@
 // Graph-feasibility check: serial bottom-layer-only search, sweeping L.
 //
-// Usage: graph_check DATA_DIR GRAPH_FILE [val|test] [out.csv]
+// Usage: graph_check DATA_DIR GRAPH_FILE [val|test] [out.csv] [L list]
 // Prints and writes L, recall@10, average distance computations per query, QPS.
+// Default L list: 10,20,40,60,80,100,120,150,200 (SIFT1M); GIST1M needs larger L.
 #include <cstring>
 
 #include "search.h"
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [out.csv]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [out.csv] [L list]\n", argv[0]);
         return 1;
     }
     std::string dir = argv[1];
     std::string split = argc > 3 ? argv[3] : "val";
     std::string csv = argc > 4 ? argv[4] : "results/graph_check_" + split + ".csv";
+    std::vector<int> Ls = argc > 5 ? parse_ints(argv[5]) : std::vector<int>{10, 20, 40, 60, 80, 100, 120, 150, 200};
 
     auto base = read_fvecs(dir + "/base.fvecs");
     auto q = read_fvecs(dir + "/query_" + split + ".fvecs");
@@ -35,7 +37,7 @@ int main(int argc, char **argv) {
 
     Searcher s(g, base);
     std::vector<int32_t> res(k);
-    for (int L : {10, 20, 40, 60, 80, 100, 120, 150, 200}) {
+    for (int L : Ls) {
         s.dist_count = 0;
         double rsum = 0, t0 = now_sec();
         for (size_t i = 0; i < q.n; i++) {

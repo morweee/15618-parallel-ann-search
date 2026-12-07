@@ -1,15 +1,12 @@
-"""Make the report figures from the CSVs in results/.
+"""Make one dataset's report figures from its CSVs (make figures, or make DATASET=gist figures).
 
-Usage: python3 tools/plot_results.py [RESULTS_DIR] [FIGURES_DIR]
-Writes figures/recall_vs_qps.png  (experiment A)
-       figures/batch_size.png     (experiment B)
-       figures/thread_scaling.png (OpenMP thread scaling)
+Usage: python3 tools/plot_results.py RESULTS_DIR FIGURES_DIR [DATASET=sift] [MAIN_L=60]
+Writes FIGURES_DIR/recall_vs_qps.png  (experiment A)
+       FIGURES_DIR/batch_size.png     (experiment B, at L = MAIN_L)
+       FIGURES_DIR/thread_scaling.png (OpenMP thread scaling)
 
-GPU results are drawn too once these files exist (same columns as the OpenMP CSVs:
-L, batch, recall_at_10, qps, avg_batch_latency_ms):
-    results/gpu_thread_sweep_M16_ef200_test.csv, results/gpu_warp_sweep_M16_ef200_test.csv
-    results/gpu_thread_batch_M16_ef200_test.csv, results/gpu_warp_batch_M16_ef200_test.csv
-    (and gpu_warp_shared_* for the shared-memory warp version)
+A version is drawn when its CSV exists in RESULTS_DIR (cpu_*, gpu_thread_*, gpu_warp_*,
+gpu_warp_shared_*, hnsw_baseline_*). The SIFT1M vs. GIST1M figure is tools/plot_compare.py.
 """
 import csv
 import os
@@ -21,10 +18,12 @@ matplotlib.use("Agg")  # write files only, no window
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter, LogLocator
 
-RESULTS = sys.argv[1] if len(sys.argv) > 1 else "results"
-FIGURES = sys.argv[2] if len(sys.argv) > 2 else "figures"
+RESULTS = sys.argv[1] if len(sys.argv) > 1 else "results/sift"
+FIGURES = sys.argv[2] if len(sys.argv) > 2 else "figures/sift"
+DATASET = sys.argv[3] if len(sys.argv) > 3 else "sift"
+MAIN_L = int(sys.argv[4]) if len(sys.argv) > 4 else 60  # main setting (recall >= 0.95 on validation)
+NAME = {"sift": "SIFT1M", "gist": "GIST1M"}.get(DATASET, DATASET)
 TAG = "M16_ef200"
-MAIN_L = 60  # main setting (recall >= 0.95); batch-size figure uses this L
 
 # One color and marker per version, the same in every figure.
 STYLE = {
@@ -36,13 +35,20 @@ STYLE = {
 }
 
 
+def number_or_text(value):
+    try:
+        return float(value)
+    except ValueError:
+        return value  # e.g. the "split" column (val / test)
+
+
 def read_rows(name):
-    """Rows of results/<name> as dicts of numbers, or [] if the file does not exist."""
+    """Rows of RESULTS_DIR/<name> as dicts (numbers where possible), or [] if the file does not exist."""
     path = os.path.join(RESULTS, name)
     if not os.path.exists(path):
         return []
     with open(path) as f:
-        return [{key: float(value) for key, value in row.items()} for row in csv.DictReader(f)]
+        return [{key: number_or_text(value) for key, value in row.items()} for row in csv.DictReader(f)]
 
 
 def plot_recall_vs_qps():
@@ -59,9 +65,15 @@ def plot_recall_vs_qps():
         if rows:
             ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], "-", **STYLE[key])
 
-    # hnswlib was measured on the 1K validation queries, so it is labeled separately.
+    # Full hnswlib (all layers) on the same test queries, 1 and 8 threads. Older baseline files
+    # only have the validation queries with 1 thread, so they are labeled as such.
     hnsw = read_rows(f"hnsw_baseline_{TAG}.csv")
-    if hnsw:
+    if hnsw and "split" in hnsw[0]:
+        for threads, style in [(1, "x--"), (8, "+:")]:
+            rows = [r for r in hnsw if r["split"] == "test" and r["threads"] == threads]
+            ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], style, color="gray",
+                    label=f"hnswlib, {threads} thread{'s' if threads > 1 else ''}")
+    elif hnsw:
         ax.plot([r["recall_at_10"] for r in hnsw], [r["qps_1thread"] for r in hnsw], "x--",
                 color="gray", label="hnswlib, 1 thread (val queries)")
 
@@ -69,7 +81,7 @@ def plot_recall_vs_qps():
     plain_numbers(ax.yaxis)
     ax.set_xlabel("Recall@10")
     ax.set_ylabel("Queries per second (log scale)")
-    ax.set_title("Recall vs. throughput, SIFT1M")
+    ax.set_title(f"Recall vs. throughput, {NAME}")
     ax.grid(True, which="both", alpha=0.3)
     ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))  # outside, so no line is hidden
     save(fig, "recall_vs_qps.png")
@@ -105,9 +117,9 @@ def plot_batch_size():
     handles, labels = left.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), bbox_to_anchor=(0.5, -0.09), frameon=False)
     left.set_ylabel("Queries per second")
-    left.set_title(f"Throughput vs. batch size (L = {MAIN_L})")
+    left.set_title(f"Throughput vs. batch size, {NAME} (L = {MAIN_L})")
     right.set_ylabel("Time per batch (ms)")
-    right.set_title(f"Latency vs. batch size (L = {MAIN_L})")
+    right.set_title(f"Latency vs. batch size, {NAME} (L = {MAIN_L})")
     save(fig, "batch_size.png")
 
 
@@ -117,12 +129,12 @@ def plot_thread_scaling():
     fig, ax = plt.subplots(figsize=(5, 4))
     threads = sorted({r["threads"] for r in rows})
     ax.plot(threads, threads, "--", color="gray", label="ideal")
-    for L, style in [(60, "o-"), (100, "s-")]:
+    for L, style in zip(sorted({r["L"] for r in rows}), ["o-", "s-", "^-", "v-"]):
         mine = [r for r in rows if r["L"] == L]
-        ax.plot([r["threads"] for r in mine], [r["speedup_vs_serial"] for r in mine], style, label=f"L = {L}")
+        ax.plot([r["threads"] for r in mine], [r["speedup_vs_serial"] for r in mine], style, label=f"L = {L:.0f}")
     ax.set_xlabel("Threads")
     ax.set_ylabel("Speedup over serial")
-    ax.set_title("OpenMP thread scaling, SIFT1M")
+    ax.set_title(f"OpenMP thread scaling, {NAME}")
     ax.set_xticks(threads)
     ax.grid(True, alpha=0.3)
     ax.legend()

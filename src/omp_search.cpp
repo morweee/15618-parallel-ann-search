@@ -1,10 +1,11 @@
 // OpenMP version: queries are searched in parallel, one Searcher per thread.
 // The search itself is the serial one in search.h; only the loop over queries is parallel.
 //
-// Usage: omp_search DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv]
+// Usage: omp_search DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv] [L list]
 //   scaling: L = 60, 100 on 1/2/4/8 threads, all queries at once (thread scaling)
 //   sweep:   L = 10..200 on 1 and 8 threads, all queries at once (experiment A, recall vs. QPS)
-//   batch:   L = 60, 100 on 8 threads, batches of 1/32/256/1024/all queries (experiment B)
+//   batch:   L = 60, 100 on 8 threads, batches of 1/32/256/800/1024/all queries (experiment B)
+// The L values above are the SIFT1M defaults; an L list such as 60,100 replaces them.
 // Every row is also checked against the serial results (mismatched queries should be 0).
 #include <algorithm>
 
@@ -89,13 +90,14 @@ static long count_mismatches(const std::vector<int32_t> &a, const std::vector<in
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s DATA_DIR GRAPH_FILE [val|test] [scaling|sweep|batch] [out.csv] [L list]\n", argv[0]);
         return 1;
     }
     std::string dir = argv[1];
     std::string split = argc > 3 ? argv[3] : "val";
     std::string mode = argc > 4 ? argv[4] : "scaling";
     std::string csv = argc > 5 ? argv[5] : "results/omp_" + mode + "_" + split + ".csv";
+    std::vector<int> L_arg = argc > 6 ? parse_ints(argv[6]) : std::vector<int>();
 
     auto base = read_fvecs(dir + "/base.fvecs");
     auto q = read_fvecs(dir + "/query_" + split + ".fvecs");
@@ -121,11 +123,12 @@ int main(int argc, char **argv) {
     } else if (mode == "batch") {
         Ls = {60, 100};
         thread_counts = {8};
-        batches = {1, 32, 256, 1024, q.n};
+        batches = batch_sizes(q.n);
     } else {
         std::fprintf(stderr, "unknown mode %s (use scaling, sweep, or batch)\n", mode.c_str());
         return 1;
     }
+    if (!L_arg.empty()) Ls = L_arg;
 
 #ifndef _OPENMP
     std::printf("warning: built without OpenMP, every run uses 1 thread\n");

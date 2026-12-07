@@ -35,24 +35,26 @@ Working checklist for the project. Check items off as they are done and update t
 
 ## 5. CPU versions
 - [x] Serial version (from section 4)
-- [ ] OpenMP version: `parallel for` over queries, `schedule(dynamic)`, per-thread scratch, graph shared read-only
-- [ ] Check OpenMP results match serial exactly, query by query
+- [x] OpenMP version: `parallel for` over queries, `schedule(dynamic)`, per-thread scratch, graph shared read-only
+- [x] Check OpenMP results match serial exactly, query by query
 
 ## 6. GPU versions
 - [x] Visited sets: one global-memory bitmap per query (125 KB on SIFT1M), reused across batches
 - [x] Thread-per-query kernel: graph and candidate lists in global memory. The SIFT1M validation top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
 - [x] Warp-per-query kernel: 32 lanes split each distance and lane 0 updates the candidate list. SIFT1M validation and test top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
 - [x] Test block sizes (64 / 128 / 256) before the main experiments (64 is best for thread-per-query; warp is insensitive)
-- [ ] Profile-guided improvement: warp-per-query with the candidate list in shared memory (`cuda_warp_shared_search.cu`); check, sweep, batch on GHC
+- [x] Profile-guided improvement: warp-per-query with the candidate list in shared memory (`cuda_warp_shared_search.cu`); 1.55x at L = 60 on SIFT1M, results unchanged
 - [ ] Run `nvidia-smi` before every timing run (GHC GPUs are shared)
 
 ## 7. Experiments and profiling
-- [ ] A: recall vs throughput (sweep L)
-- [ ] B: batch size 1 / 32 / 256 / 1K / full, search settings fixed
-- [ ] C: SIFT1M vs GIST1M at a common batch size
-- [ ] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper)
-- [ ] One script per experiment writing CSV, plus one plotting script
-- [ ] Report GPU kernel time separately from total time (including copies); load the graph onto the GPU once
+- [x] A: recall vs throughput (sweep L) — SIFT1M done
+- [x] B: batch size 1 / 32 / 256 / 1K / full, search settings fixed — SIFT1M done (rerun to add the batch of 800 shared with GIST1M)
+- [ ] C: SIFT1M vs GIST1M at a common batch size (800 = all GIST1M test queries); GIST1M uses its own L chosen on validation
+- [x] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper) — SIFT1M done
+- [ ] Full GIST1M run: graph check, hnswlib baseline, OpenMP, all GPU versions (A, B), optional profiling
+- [ ] hnswlib baseline on the test queries, 1 and 8 threads, for both datasets
+- [x] One script per experiment writing CSV, plus one plotting script
+- [x] Report GPU kernel time separately from total time (including copies); load the graph onto the GPU once
 
 ## 8. Deliverables
 - [ ] **Milestone (Nov 23):** progress, graph-check result, early CPU and thread-per-query timings, updated schedule, concerns. Add to README as Markdown + PDF
