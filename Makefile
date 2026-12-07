@@ -24,8 +24,9 @@ NVAL     := 200
 L_SWEEP  ?= 10,20,40,60,80,100,150,200,300,400,600,800
 # Graph check (Dec 6): recall@10 0.959 at L = 400 and 0.973 at L = 600 on validation.
 L_MAIN   ?= 400,600
-# Thread-per-query takes seconds per query on GIST1M (a batch of 1 ran 7+ hours without
-# finishing on Dec 7), so its batch experiment skips batches of 1 and 32 here.
+# Thread-per-query is too slow for small batches on GIST1M: even a batch of 256 takes 4.4 s at
+# L = 400 (ghc56, Dec 7), so a batch of 1 (256 queries one after another, 6 runs) would take
+# 1-2 hours per L. Its batch experiment skips batches of 1 and 32 here.
 THREAD_BATCHES ?= 256,800
 else
 HDF5_NAME := sift-128-euclidean

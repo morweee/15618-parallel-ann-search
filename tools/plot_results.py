@@ -108,7 +108,15 @@ def plot_batch_size():
     for ax in (left, right):
         ax.set_xscale("log")
         ax.set_yscale("log")
-        ax.set_xticks(sorted(tested), [f"{b:,.0f}" for b in sorted(tested)])
+        # Label every tested batch size, but leave a label out when it is too close to the
+        # previous one on the log axis (800 and 1,024 on SIFT1M would overlap).
+        ticks, labels, last = sorted(tested), [], None
+        for t in ticks:
+            close = last is not None and t / last < 1.5
+            labels.append("" if close else f"{t:,.0f}")
+            if not close:
+                last = t
+        ax.set_xticks(ticks, labels)
         ax.xaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
         plain_numbers(ax.yaxis)
         ax.set_xlabel("Batch size (queries)")
