@@ -22,7 +22,8 @@ ifeq ($(DATASET),gist)
 HDF5_NAME := gist-960-euclidean
 NVAL     := 200
 L_SWEEP  ?= 10,20,40,60,80,100,150,200,300,400,600,800
-L_MAIN   ?=
+# Graph check (Dec 6): recall@10 0.959 at L = 400 and 0.973 at L = 600 on validation.
+L_MAIN   ?= 400,600
 else
 HDF5_NAME := sift-128-euclidean
 NVAL     := 1000
