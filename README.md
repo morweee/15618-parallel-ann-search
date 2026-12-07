@@ -36,6 +36,7 @@ make omp-check          # OpenMP thread scaling (validation queries)
 make cpu-experiments    # OpenMP recall vs. QPS sweep and batch sizes (test queries)
 make cuda-check         # both CUDA kernels vs. serial, block sizes 64/128/256 (validation queries)
 make gpu-experiments    # CUDA recall vs. QPS sweep and batch sizes (test queries); CUDA_BLOCK=64 by default
+make shared-experiments # only the warp version with its candidate list in shared memory (check, sweep, batch)
 make profile            # experiment D: ncu reports for both kernels at batch 32 and full batch
 make lane-timing        # experiment D: how long lanes 1-31 wait for lane 0 in warp-per-query
 make profile-summary    # experiment D: one table from the two above (results/profile_summary_*.csv)
@@ -44,7 +45,9 @@ make figures            # plots from results/ into figures/
 
 The CUDA build uses CUDA 11.7 and `g++-11` automatically when they exist (GHC). Each query
 has a global-memory visited bitmap. In warp-per-query mode, 32 lanes cooperate on each
-distance and lane 0 updates the candidate list. GPU QPS uses total time per batch: copying
+distance and lane 0 updates the candidate list. A third version (`cuda_warp_shared_search`) is
+the same warp search with each warp's candidate list in shared memory, because profiling showed
+lane 0's list insertions in global memory take about 66% of the time. GPU QPS uses total time per batch: copying
 queries in, clearing the bitmaps, the kernel, and copying ids back. The base vectors and the
 graph are uploaded once, before timing.
 

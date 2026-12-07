@@ -41,6 +41,10 @@ bin/cuda_warp_search: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
+bin/cuda_warp_shared_search: src/cuda_warp_shared_search.cu src/gpu_driver.h src/search.h src/common.h
+	@mkdir -p bin
+	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
+
 # Warp-per-query with lane 0 timing its serial work (experiment D); slower, only for lane-timing.
 bin/cuda_warp_lane_timing: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/common.h
 	@mkdir -p bin
@@ -75,18 +79,26 @@ figures:
 	python3 tools/plot_results.py results figures
 
 # GPU correctness and block-size check on the validation queries (both kernels).
-cuda-check: bin/cuda_thread_search bin/cuda_warp_search
+cuda-check: bin/cuda_thread_search bin/cuda_warp_search bin/cuda_warp_shared_search
 	@mkdir -p results
 	./bin/cuda_thread_search $(DATA) $(GRAPH) val check results/gpu_thread_check_M$(M)_ef$(EFC)_val.csv
 	./bin/cuda_warp_search $(DATA) $(GRAPH) val check results/gpu_warp_check_M$(M)_ef$(EFC)_val.csv
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check results/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv
 
 # GPU side of experiments A (recall vs. QPS) and B (batch size), on the test queries.
-gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search
+gpu-experiments: bin/cuda_thread_search bin/cuda_warp_search shared-experiments
 	@mkdir -p results
 	./bin/cuda_thread_search $(DATA) $(GRAPH) test sweep results/gpu_thread_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 	./bin/cuda_warp_search $(DATA) $(GRAPH) test sweep results/gpu_warp_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 	./bin/cuda_thread_search $(DATA) $(GRAPH) test batch results/gpu_thread_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 	./bin/cuda_warp_search $(DATA) $(GRAPH) test batch results/gpu_warp_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+
+# Only the shared-memory warp version: its check, then sweep and batch sizes on the test queries.
+shared-experiments: bin/cuda_warp_shared_search
+	@mkdir -p results
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) val check results/gpu_warp_shared_check_M$(M)_ef$(EFC)_val.csv
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test sweep results/gpu_warp_shared_sweep_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
+	./bin/cuda_warp_shared_search $(DATA) $(GRAPH) test batch results/gpu_warp_shared_batch_M$(M)_ef$(EFC)_test.csv $(CUDA_BLOCK)
 
 # Experiment D: ncu profiles of both kernels at batch 32 and full batch (see tools/profile.sh).
 profile: bin/cuda_thread_search bin/cuda_warp_search
@@ -113,4 +125,4 @@ profile-summary:
 clean:
 	rm -rf bin
 
-.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments profile lane-timing profile-summary clean
+.PHONY: all graph-check omp-check cpu-experiments figures cuda-check gpu-experiments shared-experiments profile lane-timing profile-summary clean

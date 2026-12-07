@@ -9,6 +9,7 @@ GPU results are drawn too once these files exist (same columns as the OpenMP CSV
 L, batch, recall_at_10, qps, avg_batch_latency_ms):
     results/gpu_thread_sweep_M16_ef200_test.csv, results/gpu_warp_sweep_M16_ef200_test.csv
     results/gpu_thread_batch_M16_ef200_test.csv, results/gpu_warp_batch_M16_ef200_test.csv
+    (and gpu_warp_shared_* for the shared-memory warp version)
 """
 import csv
 import os
@@ -31,6 +32,7 @@ STYLE = {
     "omp8":   dict(color="tab:orange", marker="s", label="OpenMP, 8 threads"),
     "thread": dict(color="tab:green", marker="^", label="GPU, thread per query"),
     "warp":   dict(color="tab:red", marker="v", label="GPU, warp per query"),
+    "warp_shared": dict(color="tab:purple", marker="D", label="GPU, warp per query, shared-memory list"),
 }
 
 
@@ -52,7 +54,7 @@ def plot_recall_vs_qps():
         rows = [r for r in sweep if r["threads"] == threads]
         ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], "-", **STYLE[key])
 
-    for key in ["thread", "warp"]:
+    for key in ["thread", "warp", "warp_shared"]:
         rows = read_rows(f"gpu_{key}_sweep_{TAG}_test.csv")
         if rows:
             ax.plot([r["recall_at_10"] for r in rows], [r["qps"] for r in rows], "-", **STYLE[key])
@@ -79,7 +81,8 @@ def plot_batch_size():
 
     versions = [(f"cpu_batch_{TAG}_test.csv", "omp8"),
                 (f"gpu_thread_batch_{TAG}_test.csv", "thread"),
-                (f"gpu_warp_batch_{TAG}_test.csv", "warp")]
+                (f"gpu_warp_batch_{TAG}_test.csv", "warp"),
+                (f"gpu_warp_shared_batch_{TAG}_test.csv", "warp_shared")]
     tested = set()  # batch sizes that appear in any file, used as the x ticks
     for name, key in versions:
         rows = [r for r in read_rows(name) if r["L"] == MAIN_L]
@@ -98,7 +101,9 @@ def plot_batch_size():
         plain_numbers(ax.yaxis)
         ax.set_xlabel("Batch size (queries)")
         ax.grid(True, which="both", alpha=0.3)
-        ax.legend()
+    # One legend for both panels, below them, so it never covers a line.
+    handles, labels = left.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), bbox_to_anchor=(0.5, -0.09), frameon=False)
     left.set_ylabel("Queries per second")
     left.set_title(f"Throughput vs. batch size (L = {MAIN_L})")
     right.set_ylabel("Time per batch (ms)")
@@ -135,7 +140,7 @@ def save(fig, name):
     os.makedirs(FIGURES, exist_ok=True)
     path = os.path.join(FIGURES, name)
     fig.tight_layout()
-    fig.savefig(path, dpi=200)
+    fig.savefig(path, dpi=200, bbox_inches="tight")  # keep legends placed outside the axes
     plt.close(fig)
     print("wrote", path)
 

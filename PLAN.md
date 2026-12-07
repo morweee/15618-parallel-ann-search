@@ -42,7 +42,8 @@ Working checklist for the project. Check items off as they are done and update t
 - [x] Visited sets: one global-memory bitmap per query (125 KB on SIFT1M), reused across batches
 - [x] Thread-per-query kernel: graph and candidate lists in global memory. The SIFT1M validation top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
 - [x] Warp-per-query kernel: 32 lanes split each distance and lane 0 updates the candidate list. SIFT1M validation and test top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
-- [ ] Test block sizes (64 / 128 / 256) before the main experiments
+- [x] Test block sizes (64 / 128 / 256) before the main experiments (64 is best for thread-per-query; warp is insensitive)
+- [ ] Profile-guided improvement: warp-per-query with the candidate list in shared memory (`cuda_warp_shared_search.cu`); check, sweep, batch on GHC
 - [ ] Run `nvidia-smi` before every timing run (GHC GPUs are shared)
 
 ## 7. Experiments and profiling
