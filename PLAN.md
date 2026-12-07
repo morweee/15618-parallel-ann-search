@@ -7,17 +7,17 @@ Working checklist for the project. Check items off as they are done and update t
 **Critical path:** graph export + graph-feasibility check (sections 3–4) should be done by **Nov 18**. Everything in sections 5–7 depends on the result.
 
 ## 1. Setup and tooling
-- [ ] Both partners have push access to the repo
-- [ ] Repo layout: `src/` (shared loader, recall), `cpu/`, `cuda/`, `tools/` (graph export), `scripts/` (experiments, plots), `results/`
-- [ ] One Makefile that builds on GHC with CUDA 11.7 (`-arch=sm_75`), plus an `-arch=sm_89` target for the RTX 4080 laptop
+- [x] Both partners have push access to the repo
+- [x] Repo layout: `src/` (shared code, OpenMP and CUDA versions), `tools/` (data conversion, graph export, plots, profiling), `results/<dataset>/`, `figures/<dataset>/`
+- [x] One Makefile that builds on GHC with CUDA 11.7 (`-arch=sm_75`, `g++-11`); `CUDA_ARCH=...` for other GPUs
 - [x] Shared binary file format (small header + raw arrays) read by every program
-- [ ] Timing helper: CUDA events for GPU work, wall clock for full runs, results written to CSV
+- [x] Timing helper: CUDA events for GPU work, wall clock for full runs, results written to CSV
 
 ## 2. Data
 - [x] Download `sift-128-euclidean.hdf5` from ANN-Benchmarks (~500 MB; base vectors, queries, true neighbors)
 - [x] Python script converting HDF5 to flat `.fvecs` / `.ivecs` files, so C++ needs no HDF5 library
 - [x] Fixed split of SIFT's 10K queries: validation set (e.g. 1K, for choosing L) and test set (9K, for reported results); save the split
-- [ ] GIST1M (~3.6 GB) later: check GHC disk quota first; may need a machine's local disk
+- [x] GIST1M (~3.6 GB): 200 validation / 800 test queries. Too big for the AFS quota, so data goes on the machine's local disk (`/tmp`)
 
 ## 3. Graph export
 - [x] Small C++ program using hnswlib (header-only) to build the index and save it
@@ -32,6 +32,7 @@ Working checklist for the project. Check items off as they are done and update t
 - [x] Compare against full hnswlib search at the same `ef`
 - [x] **Decision:** if bottom layer alone reaches recall@10 ≥ 0.95 at L ≤ 200, continue. Otherwise try fallbacks in order: better start vertex → denser graph → CPU upper layers + GPU bottom layer
   - **Result (Nov 24):** passed. Bottom layer alone reaches recall@10 = 0.961 at L = 60 and 0.985 at L = 100, matching full hnswlib. No fallback needed. See `results/` and the milestone report.
+  - **GIST1M (Dec 6):** passed. Recall@10 = 0.959 at L = 400 and 0.973 at L = 600 on validation, matching full hnswlib. Average 12.6 neighbors per point; 97.6% of points reachable from the entry point.
 
 ## 5. CPU versions
 - [x] Serial version (from section 4)
@@ -44,22 +45,25 @@ Working checklist for the project. Check items off as they are done and update t
 - [x] Warp-per-query kernel: 32 lanes split each distance and lane 0 updates the candidate list. SIFT1M validation and test top-10 IDs match serial at L = 60 and 100 (laptop, then GHC RTX 2080 on Dec 6)
 - [x] Test block sizes (64 / 128 / 256) before the main experiments (64 is best for thread-per-query; warp is insensitive)
 - [x] Profile-guided improvement: warp-per-query with the candidate list in shared memory (`cuda_warp_shared_search.cu`); 1.55x at L = 60 on SIFT1M, results unchanged
-- [ ] Run `nvidia-smi` before every timing run (GHC GPUs are shared)
+- [x] Before every timing run on GHC: load under 1 (`uptime`), no other GPU process (`nvidia-smi`), and the 1-minute speed test (`cuda_warp_shared_search ... val check` should give ~200K QPS at batch 1000 on SIFT1M). ghc57's GPU was ~12x slow on Dec 7 and passed the first two checks, so all GPU results are from ghc56
+- [x] GIST1M: the warp versions differ from serial on 1 query in the L sweep (32 lanes add up 960 numbers in a different order, so a near-tie can flip); recall is identical
 
 ## 7. Experiments and profiling
-- [x] A: recall vs throughput (sweep L) — SIFT1M done
-- [x] B: batch size 1 / 32 / 256 / 1K / full, search settings fixed — SIFT1M done (rerun to add the batch of 800 shared with GIST1M)
-- [ ] C: SIFT1M vs GIST1M at a common batch size (800 = all GIST1M test queries); GIST1M uses its own L chosen on validation
-- [x] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper) — SIFT1M done
-- [ ] Full GIST1M run: graph check, hnswlib baseline, OpenMP, all GPU versions (A, B), optional profiling
-- [ ] hnswlib baseline on the test queries, 1 and 8 threads, for both datasets
+- [x] A: recall vs throughput (sweep L) — SIFT1M and GIST1M
+- [x] B: batch size 1 / 32 / 256 / 800 / 1K / full, search settings fixed — SIFT1M and GIST1M (GPU thread-per-query on GIST1M only at 256 and 800: a batch of 1 would take hours)
+- [x] C: SIFT1M vs GIST1M at a batch of 800 (all GIST1M test queries), each at its own L. Warp per query with the shared-memory list is 9.2x OpenMP 8 threads on SIFT1M and 9.5x on GIST1M; thread per query drops from 0.7x to 0.2x
+- [x] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper) — SIFT1M
+- [ ] Optional: profiling on GIST1M (`make DATASET=gist profile lane-timing profile-summary`)
+- [x] Full GIST1M run: graph check, hnswlib baseline, OpenMP, all GPU versions (A, B)
+- [x] hnswlib baseline on the test queries, 1 and 8 threads, for both datasets
 - [x] One script per experiment writing CSV, plus one plotting script
 - [x] Report GPU kernel time separately from total time (including copies); load the graph onto the GPU once
 
 ## 8. Deliverables
-- [ ] **Milestone (Nov 23):** progress, graph-check result, early CPU and thread-per-query timings, updated schedule, concerns. Add to README as Markdown + PDF
+- [x] **Milestone (Nov 23):** progress, graph-check result, early CPU and thread-per-query timings, updated schedule, concerns. Add to README as Markdown + PDF
 - [ ] Final report (Dec 10)
 - [ ] Poster (Dec 11)
+- [ ] Submit source code to Autolab
 
 ## Timeline and split
 

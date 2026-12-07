@@ -13,7 +13,7 @@ We are going to implement graph-based nearest-neighbor search on both GPU and mu
 
 ## Schedule
 
-Completed: data conversion, graph export, serial search, and the SIFT1M graph-feasibility check (see the milestone report).
+Completed: serial, OpenMP and three CUDA versions, and experiments A–D on SIFT1M and GIST1M (results in `results/`, plots in `figures/`). Remaining: final report and poster.
 
 | Dates | Mu-Wei Hsieh | Ryder Chou |
 |------|--------------|--------------|
@@ -25,6 +25,20 @@ Completed: data conversion, graph export, serial search, and the SIFT1M graph-fe
 | Dec 10–11 | 1. Submit report (Dec 10)<br>2. Poster<br>3. Submit source code to Autolab | 1. Submit report (Dec 10)<br>2. Poster<br>3. Poster session (Dec 11, 8:30am) |
 
 Detailed task checklist and work split: [PLAN.md](PLAN.md)
+
+## Results
+
+Queries per second at a batch of 800 queries, at recall@10 of about 0.95 (GHC: Intel i7-9700, 8 cores; NVIDIA RTX 2080).
+Speedups are over OpenMP with 8 threads.
+
+| Version | SIFT1M (128-d, L = 60) | GIST1M (960-d, L = 400) |
+|---|---|---|
+| OpenMP, 8 threads | 20,030 (1.0x) | 840 (1.0x) |
+| GPU, thread per query | 14,271 (0.7x) | 172 (0.2x) |
+| GPU, warp per query | 121,006 (6.0x) | 6,403 (7.6x) |
+| GPU, warp per query, shared-memory list | 183,328 (9.2x) | 8,001 (9.5x) |
+
+![SIFT1M vs. GIST1M](figures/sift_vs_gist.png)
 
 ## Running the code
 
@@ -50,7 +64,9 @@ make compare-figure      # experiment C: SIFT1M vs. GIST1M at a batch of 800 que
 
 Settings per dataset are at the top of the Makefile: the number of validation queries, the L
 values to sweep (`L_SWEEP`) and the main and high-recall L (`L_MAIN`, chosen from the graph
-check so that recall@10 >= 0.95 on the validation queries). SIFT1M uses L = 60 and 100.
+check so that recall@10 >= 0.95 on the validation queries). SIFT1M uses L = 60 and 100, GIST1M
+L = 400 and 600. On GIST1M the GPU thread-per-query batch run uses only batches of 256 and 800
+(`THREAD_BATCHES`), because a batch of 1 would take hours.
 
 The CUDA build uses CUDA 11.7 and `g++-11` automatically when they exist (GHC). Each query
 has a global-memory visited bitmap. In warp-per-query mode, 32 lanes cooperate on each
@@ -61,3 +77,10 @@ queries in, clearing the bitmaps, the kernel, and copying ids back. The base vec
 graph are uploaded once, before timing.
 
 Outputs go to `results/<dataset>/`. On macOS without OpenMP, build with `make OMP=`.
+
+On GHC, GIST1M does not fit in the AFS quota: put the data on the machine's local disk with
+`mkdir -p /tmp/$USER/data && ln -s /tmp/$USER/data data` (the daily reboot clears `/tmp`, so
+redo the data setup after it). GHC machines are shared, and one had a GPU about 12x slower than
+the others, so before timing check `uptime`, `nvidia-smi`, and run a quick speed test:
+`./bin/cuda_warp_shared_search data/sift data/sift/graph_M16_ef200.bin val check /tmp/$USER/check.csv 64 60`
+should give about 200,000 QPS at a batch of 1000 on an RTX 2080.
