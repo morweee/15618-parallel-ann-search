@@ -66,16 +66,20 @@ bin/cuda_thread_search: src/cuda_thread_search.cu src/gpu_driver.h src/search.h 
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
-bin/cuda_warp_search: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/common.h
+bin/cuda_warp_search: src/cuda_warp_search.cu src/lane_timing.h src/gpu_driver.h src/search.h src/common.h
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
-bin/cuda_warp_shared_search: src/cuda_warp_shared_search.cu src/gpu_driver.h src/search.h src/common.h
+bin/cuda_warp_shared_search: src/cuda_warp_shared_search.cu src/lane_timing.h src/gpu_driver.h src/search.h src/common.h
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) $< -o $@
 
-# Warp-per-query with lane 0 timing its serial work (experiment D); slower, only for lane-timing.
-bin/cuda_warp_lane_timing: src/cuda_warp_search.cu src/gpu_driver.h src/search.h src/common.h
+# Both warp versions with lane 0 timing its serial work (experiment D); slower, only for lane-timing.
+bin/cuda_warp_lane_timing: src/cuda_warp_search.cu src/lane_timing.h src/gpu_driver.h src/search.h src/common.h
+	@mkdir -p bin
+	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) -DLANE_TIMING $< -o $@
+
+bin/cuda_warp_shared_lane_timing: src/cuda_warp_shared_search.cu src/lane_timing.h src/gpu_driver.h src/search.h src/common.h
 	@mkdir -p bin
 	$(NVCC) $(CUDAFLAGS) -arch=$(CUDA_ARCH) -DLANE_TIMING $< -o $@
 
@@ -151,14 +155,16 @@ profile: bin/cuda_thread_search bin/cuda_warp_search
 	$(NEED_L_MAIN)
 	RESULTS=$(OUT) L=$(L_FIRST) sh tools/profile.sh $(DATA) $(GRAPH) $(CUDA_BLOCK)
 
-# Experiment D: how long lanes 1-31 wait for lane 0 in warp-per-query, block sizes 64/128/256.
+# Experiment D: how long lanes 1-31 wait for lane 0 in both warp versions, block sizes 64/128/256.
 LANE_CSV = $(OUT)/gpu_warp_lane_timing_M$(M)_ef$(EFC)_test.csv
-lane-timing: bin/cuda_warp_lane_timing
+SHARED_LANE_CSV = $(OUT)/gpu_warp_shared_lane_timing_M$(M)_ef$(EFC)_test.csv
+lane-timing: bin/cuda_warp_lane_timing bin/cuda_warp_shared_lane_timing
 	$(NEED_L_MAIN)
 	@mkdir -p $(OUT)
-	rm -f $(LANE_CSV)
+	rm -f $(LANE_CSV) $(SHARED_LANE_CSV)
 	for b in 64 128 256; do \
 	  LANE_TIMING_CSV=$(LANE_CSV) ./bin/cuda_warp_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b $(L_FIRST); \
+	  LANE_TIMING_CSV=$(SHARED_LANE_CSV) ./bin/cuda_warp_shared_lane_timing $(DATA) $(GRAPH) test profile /dev/null $$b $(L_FIRST); \
 	done
 
 # Experiment D table: ncu exports + lane timing -> results/<dataset>/profile_summary_M$(M)_ef$(EFC)_test.csv

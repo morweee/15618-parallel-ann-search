@@ -23,7 +23,7 @@ sectors_per_global_load,sectors,5.741,5.651,1.572,1.565
 dram_read,GB,0.02256,11.34,0.02101,7.464
 global_memory_wait_share,% of cycles between instructions,68.2,77.9,45,70.6
 uncoalesced_excess_sectors,% of global sectors,77,77,0,0
-lanes_1_31_idle,% of cycles,,,61.68,80.62
-lane0_insert,% of cycles,,,42.41,66.21
-lane0_visited_check,% of cycles,,,18.76,13.7
-lane0_select_next,% of cycles,,,0.51,0.71
+lanes_1_31_idle,% of cycles,,,60.89,80.05
+lane0_insert,% of cycles,,,41.37,65.14
+lane0_visited_check,% of cycles,,,19,14.17
+lane0_select_next,% of cycles,,,0.52,0.74

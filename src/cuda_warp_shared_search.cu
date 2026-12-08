@@ -4,7 +4,9 @@
 // into that list in global memory, so here each warp keeps its list in fast on-chip shared memory.
 // The visited bitmaps (125 KB per query) are too big for shared memory and stay in global memory.
 // Shared setup, timing, and the check against serial are in gpu_driver.h.
-#include "gpu_driver.h"
+//
+// Building with -DLANE_TIMING (make lane-timing) makes lane 0 time its serial work; see lane_timing.h.
+#include "lane_timing.h"
 
 __device__ float warp_l2sq(const float *q, const float *v, size_t dim, int lane) {
     float sum = 0;
@@ -29,6 +31,11 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
     int lane = threadIdx.x % warp_width;
     if (qi >= (size_t)count) return;
 
+    // Only used with LANE_TIMING; otherwise STAMP() is 0 and the compiler drops them.
+    [[maybe_unused]] long long t_start = STAMP();
+    long long t_select = 0, t_visit = 0, t_insert = 0;
+    int dists = 1, expansions = 0;
+
     const float *q = queries + qi * dim;
     uint32_t *visited = bitmaps + qi * bitmap_words;
     Candidate *list = lists + (threadIdx.x / warp_width) * (L + 1);
@@ -43,14 +50,17 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
     while (true) {
         int32_t current = -1;
         if (lane == 0) {
+            long long t = STAMP();
             while (pos < size && list[pos].expanded) pos++;
             if (pos < size) {
                 list[pos].expanded = true;
                 current = list[pos].id;
             }
+            t_select += STAMP() - t;
         }
         current = __shfl_sync(warp_mask, current, 0);
         if (current < 0) break;
+        expansions++;
 
         const int32_t *neighbors = adj + (size_t)current * width;
         int next = pos + 1;
@@ -58,23 +68,31 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
         for (int j = 0; j < width; j++) {
             int32_t v = -1;
             if (lane == 0) {
+                long long t = STAMP();
                 v = neighbors[j];
                 if (v >= 0 && mark_visited(visited, v)) v = seen;
+                t_visit += STAMP() - t;
             }
             v = __shfl_sync(warp_mask, v, 0);
             if (v == seen) continue;
             if (v < 0) break;
 
             dist = warp_l2sq(q, base + (size_t)v * dim, dim, lane);
+            dists++;
             if (lane == 0) {
+                long long t = STAMP();
                 int i = insert_candidate(list, size, L, v, dist);
                 if (i < next) next = i;
+                t_insert += STAMP() - t;
             }
         }
         if (lane == 0) pos = next;
     }
     if (lane == 0) {
         for (int i = 0; i < k; i++) ids[qi * k + i] = i < size ? list[i].id : -1;
+#ifdef LANE_TIMING
+        lane_timing[qi] = {STAMP() - t_start, t_select, t_visit, t_insert, dists, expansions};
+#endif
     }
 }
 
@@ -96,8 +114,15 @@ static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, i
         CUDA(cudaFuncSetAttribute(search_warps_shared, cudaFuncAttributeMaxDynamicSharedMemorySize,
                                   (int)shared_bytes));
     }
+#ifdef LANE_TIMING
+    LaneTiming *timing = lane_timing_buffer(count);
+#endif
     search_warps_shared<<<blocks, block, shared_bytes>>>(d.base, d.adj, g.width, g.entry, d.queries, dim,
                                                          count, L, d.bitmap_words, d.visited, d.ids);
+#ifdef LANE_TIMING
+    CUDA(cudaGetLastError());
+    report_lane_timing(timing, count, L, block);
+#endif
 }
 
 int main(int argc, char **argv) {
