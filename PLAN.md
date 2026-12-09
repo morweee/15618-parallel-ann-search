@@ -54,7 +54,8 @@ Working checklist for the project. Check items off as they are done and update t
 - [x] B: batch size 1 / 32 / 256 / 800 / 1K / full, search settings fixed — SIFT1M and GIST1M (GPU thread-per-query on GIST1M only at 256 and 800: a batch of 1 would take hours)
 - [x] C: SIFT1M vs GIST1M at a batch of 800 (all GIST1M test queries), each at its own L. Warp per query with the shared-memory list is 6.5x OpenMP 8 threads on SIFT1M and 7.5x on GIST1M; thread per query drops from 0.5x to 0.2x
 - [x] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper) — SIFT1M
-- [ ] Optional: profiling on GIST1M (`make DATASET=gist profile lane-timing profile-summary`)
+- [x] Lane timing on GIST1M (Dec 9, ghc56, L = 400): shared list cuts cycles per query 2.2x (SIFT1M 1.5x), but only 1.25x QPS at a batch of 800, because at L = 400 only 6 blocks fit per SM (9.6 KB of lists per block), so 400 blocks run in two rounds; a batch of 200 gives 1.6x
+- [ ] Optional: ncu profiling on GIST1M (`make DATASET=gist profile profile-summary`)
 - [x] Full GIST1M run: graph check, hnswlib baseline, OpenMP, all GPU versions (A, B)
 - [x] hnswlib baseline on the test queries, 1 and 8 threads, for both datasets
 - [x] One script per experiment writing CSV, plus one plotting script

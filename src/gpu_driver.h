@@ -1,5 +1,5 @@
-// Shared code for the two CUDA versions (cuda_thread_search.cu and cuda_warp_search.cu):
-// device helpers used by both kernels, GPU buffers, timing, the check against serial, and main.
+// Shared code for the three CUDA versions (cuda_thread_search.cu, cuda_warp_search.cu and
+// cuda_warp_shared_search.cu): device helpers used by the kernels, GPU buffers, timing, the check against serial, and main.
 // Each version only supplies its kernel and a launch function.
 //
 // Usage: <binary> DATA_DIR GRAPH_FILE [val|test] [check|sweep|batch|profile] [out.csv] [block_size] [L list] [batch list]
