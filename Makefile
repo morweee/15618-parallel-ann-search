@@ -1,7 +1,8 @@
 # Builds on GHC (g++ with OpenMP). On macOS without libomp: make OMP=
 CXX      ?= g++
 OMP      ?= -fopenmp
-CXXFLAGS ?= -O3 -march=native -std=c++17 -Wall
+# -fopenmp-simd: use the `omp simd` hint in l2sq (common.h) even in programs built without OpenMP.
+CXXFLAGS ?= -O3 -march=native -fopenmp-simd -std=c++17 -Wall
 # CUDA: on GHC use CUDA 11.7, which only accepts gcc <= 11, so build host code with g++-11.
 NVCC     ?= $(if $(wildcard /usr/local/cuda-11.7/bin/nvcc),/usr/local/cuda-11.7/bin/nvcc,nvcc)
 CUDA_CXX ?= $(shell command -v g++-11 2>/dev/null)

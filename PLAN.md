@@ -31,13 +31,14 @@ Working checklist for the project. Check items off as they are done and update t
 - [x] Sweep L = 10…200 on the validation queries; record recall@10 and number of distance calculations
 - [x] Compare against full hnswlib search at the same `ef`
 - [x] **Decision:** if bottom layer alone reaches recall@10 ≥ 0.95 at L ≤ 200, continue. Otherwise try fallbacks in order: better start vertex → denser graph → CPU upper layers + GPU bottom layer
-  - **Result (Nov 24):** passed. Bottom layer alone reaches recall@10 = 0.961 at L = 60 and 0.985 at L = 100, matching full hnswlib. No fallback needed. See `results/` and the milestone report.
+  - **Result (Nov 24):** passed. Bottom layer alone reaches recall@10 = 0.962 at L = 60 and 0.985 at L = 100, matching full hnswlib. No fallback needed. See `results/` and the milestone report.
   - **GIST1M (Dec 6):** passed. Recall@10 = 0.959 at L = 400 and 0.973 at L = 600 on validation, matching full hnswlib. Average 12.6 neighbors per point; 97.6% of points reachable from the entry point.
 
 ## 5. CPU versions
 - [x] Serial version (from section 4)
 - [x] OpenMP version: `parallel for` over queries, `schedule(dynamic)`, per-thread scratch, graph shared read-only
 - [x] Check OpenMP results match serial exactly, query by query
+- [x] SIMD in the CPU distance function (`omp simd`, Dec 9): 1 thread 1.8x faster on SIFT1M and 2.8x on GIST1M, 8 threads 1.4x and 1.3x. All CPU results rerun; SIFT1M recall unchanged
 
 ## 6. GPU versions
 - [x] Visited sets: one global-memory bitmap per query (125 KB on SIFT1M), reused across batches
@@ -51,7 +52,7 @@ Working checklist for the project. Check items off as they are done and update t
 ## 7. Experiments and profiling
 - [x] A: recall vs throughput (sweep L) — SIFT1M and GIST1M
 - [x] B: batch size 1 / 32 / 256 / 800 / 1K / full, search settings fixed — SIFT1M and GIST1M (GPU thread-per-query on GIST1M only at 256 and 800: a batch of 1 would take hours)
-- [x] C: SIFT1M vs GIST1M at a batch of 800 (all GIST1M test queries), each at its own L. Warp per query with the shared-memory list is 9.2x OpenMP 8 threads on SIFT1M and 9.5x on GIST1M; thread per query drops from 0.7x to 0.2x
+- [x] C: SIFT1M vs GIST1M at a batch of 800 (all GIST1M test queries), each at its own L. Warp per query with the shared-memory list is 6.5x OpenMP 8 threads on SIFT1M and 7.5x on GIST1M; thread per query drops from 0.5x to 0.2x
 - [x] D: `ncu` profiling at batch 32 and full batch (use the `profile.sh` wrapper) — SIFT1M
 - [ ] Optional: profiling on GIST1M (`make DATASET=gist profile lane-timing profile-summary`)
 - [x] Full GIST1M run: graph check, hnswlib baseline, OpenMP, all GPU versions (A, B)

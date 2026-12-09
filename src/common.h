@@ -109,11 +109,19 @@ inline Graph read_graph(const std::string &path) {
     return g;
 }
 
+// Squared Euclidean distance. In the CPU programs (built with -fopenmp-simd), `omp simd` lets the
+// compiler add up 8 terms at a time with AVX2, in a different order than one by one. CUDA builds skip
+// the pragma: the GPU thread-per-query kernel and the serial reference in gpu_driver.h add the terms one
+// by one, as before. On SIFT1M every term and partial sum is a whole number below 2^24, so the order
+// does not change any distance; on GIST1M it can change the last bits.
 #ifdef __CUDACC__
 __host__ __device__
 #endif
 inline float l2sq(const float *a, const float *b, size_t d) {
     float s = 0.f;
+#ifndef __CUDACC__
+#pragma omp simd reduction(+ : s)
+#endif
     for (size_t i = 0; i < d; i++) { float t = a[i] - b[i]; s += t * t; }
     return s;
 }

@@ -33,10 +33,10 @@ Speedups are over OpenMP with 8 threads.
 
 | Version | SIFT1M (128-d, L = 60) | GIST1M (960-d, L = 400) |
 |---|---|---|
-| OpenMP, 8 threads | 20,030 (1.0x) | 840 (1.0x) |
-| GPU, thread per query | 14,271 (0.7x) | 172 (0.2x) |
-| GPU, warp per query | 121,006 (6.0x) | 6,403 (7.6x) |
-| GPU, warp per query, shared-memory list | 183,328 (9.2x) | 8,001 (9.5x) |
+| OpenMP, 8 threads | 28,249 (1.0x) | 1,071 (1.0x) |
+| GPU, thread per query | 14,271 (0.5x) | 172 (0.2x) |
+| GPU, warp per query | 121,006 (4.3x) | 6,403 (6.0x) |
+| GPU, warp per query, shared-memory list | 183,328 (6.5x) | 8,001 (7.5x) |
 
 ![SIFT1M vs. GIST1M](figures/sift_vs_gist.png)
 
