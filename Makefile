@@ -117,13 +117,15 @@ cpu-experiments: bin/omp_search
 	./bin/omp_search $(DATA) $(GRAPH) test sweep $(OUT)/cpu_sweep_M$(M)_ef$(EFC)_test.csv $(L_SWEEP)
 	./bin/omp_search $(DATA) $(GRAPH) test batch $(OUT)/cpu_batch_M$(M)_ef$(EFC)_test.csv $(L_MAIN)
 
-# Report figures for one dataset, and the SIFT1M vs. GIST1M figure (experiment C); need matplotlib.
+# Report figures for one dataset, and the two-dataset figures (C, and A as QPS vs. L); need matplotlib.
 figures:
 	$(NEED_L_MAIN)
 	python3 tools/plot_results.py $(OUT) $(FIG) $(DATASET) $(L_FIRST)
 
 compare-figure:
 	python3 tools/plot_compare.py results figures
+	python3 tools/plot_sweep.py results figures
+	python3 tools/plot_time_split.py results figures
 
 # GPU correctness and block-size check on the validation queries (all three kernels).
 cuda-check: bin/cuda_thread_search bin/cuda_warp_search bin/cuda_warp_shared_search

@@ -24,6 +24,7 @@ DATASET = sys.argv[3] if len(sys.argv) > 3 else "sift"
 MAIN_L = int(sys.argv[4]) if len(sys.argv) > 4 else 60  # main setting (recall >= 0.95 on validation)
 NAME = {"sift": "SIFT1M", "gist": "GIST1M"}.get(DATASET, DATASET)
 TAG = "M16_ef200"
+LABEL_L = {"sift": (10, 40, 60, 200), "gist": (10, 100, 400, 800)}  # L values labeled in the recall plot
 
 # One color and marker per version, the same in every figure.
 STYLE = {
@@ -53,7 +54,7 @@ def read_rows(name):
 
 def plot_recall_vs_qps():
     """Experiment A: recall@10 vs. queries/s, one line per version (higher and further right is better)."""
-    fig, ax = plt.subplots(figsize=(8, 4.2))
+    fig, ax = plt.subplots(figsize=(6.8, 4.0))  # about the report page width, so text is not shrunk
 
     sweep = read_rows(f"cpu_sweep_{TAG}_test.csv")
     for threads, key in [(1, "omp1"), (8, "omp8")]:
@@ -77,13 +78,25 @@ def plot_recall_vs_qps():
         ax.plot([r["recall_at_10"] for r in hnsw], [r["qps_1thread"] for r in hnsw], "x--",
                 color="gray", label="hnswlib, 1 thread (val queries)")
 
+    # Label L on the fastest GPU curve, so points can be matched to the text, and mark the main setting.
+    best = read_rows(f"gpu_warp_shared_sweep_{TAG}_test.csv")
+    for r in best:
+        if int(r["L"]) in LABEL_L.get(DATASET, ()):
+            ax.annotate(f"L = {int(r['L'])}", (r["recall_at_10"], r["qps"]), textcoords="offset points",
+                        xytext=(7, 5), ha="left", va="bottom", fontsize=8, color="0.25")
+    main = [r for r in best if int(r["L"]) == MAIN_L]
+    if main:
+        ax.axvline(main[0]["recall_at_10"], color="0.5", lw=0.8, ls=":", zorder=0)
+
     ax.set_yscale("log")
+    ax.set_ylim(top=ax.get_ylim()[1] * 1.6)  # room for the labels above the top curve
+    ax.set_xlim(right=1.03)
     plain_numbers(ax.yaxis)
     ax.set_xlabel("Recall@10")
     ax.set_ylabel("Queries per second (log scale)")
     ax.set_title(f"Recall vs. throughput, {NAME}")
-    ax.grid(True, which="both", alpha=0.3)
-    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))  # outside, so no line is hidden
+    light_grid(ax)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=3, frameon=False, fontsize=8)  # below, hides no line
     save(fig, "recall_vs_qps.png")
 
 
@@ -120,7 +133,7 @@ def plot_batch_size():
         ax.xaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
         plain_numbers(ax.yaxis)
         ax.set_xlabel("Batch size (queries)")
-        ax.grid(True, which="both", alpha=0.3)
+        light_grid(ax)
     # One legend for both panels, below them, so it never covers a line.
     handles, labels = left.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=len(labels), bbox_to_anchor=(0.5, -0.09), frameon=False)
@@ -154,6 +167,13 @@ def plain_numbers(axis):
     axis.set_major_locator(LogLocator(subs=(1, 2, 5)))
     axis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 1 else f"{v:g}"))
     axis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
+
+
+def light_grid(ax):
+    """Only the labeled values get a grid line, kept faint so the data stands out."""
+    ax.grid(True, which="major", color="0.88", linewidth=0.6)
+    ax.grid(False, which="minor")
+    ax.set_axisbelow(True)
 
 
 def save(fig, name):
