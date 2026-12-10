@@ -25,7 +25,7 @@ __global__ void search_warps(const float *base, const int32_t *adj, int width,
     int lane = threadIdx.x % warp_width;
     if (qi >= (size_t)count) return;
 
-    // Only used with LANE_TIMING; otherwise STAMP() is 0 and the compiler drops them.
+    // Lane timing only, compiled away without LANE_TIMING
     [[maybe_unused]] long long t_start = STAMP();
     long long t_select = 0, t_visit = 0, t_insert = 0;
     int dists = 1, expansions = 0;
@@ -36,7 +36,7 @@ __global__ void search_warps(const float *base, const int32_t *adj, int width,
     float dist = warp_l2sq(q, base + (size_t)entry * dim, dim, lane);
     int size = 1, pos = 0;
 
-    // Lane 0 owns the search state and broadcasts work to the warp.
+    // Lane 0 owns the search state and broadcasts work to the warp
     if (lane == 0) {
         mark_visited(visited, entry);
         list[0] = {dist, entry, false};

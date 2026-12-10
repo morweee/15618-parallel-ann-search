@@ -29,7 +29,7 @@ __global__ void search_threads(const float *base, const int32_t *adj, int width,
             int i = insert_candidate(list, size, L, v, dist);
             if (i < lowest_insert) lowest_insert = i;
         }
-        // A new candidate can go ahead of the current position.
+        // New candidates may land ahead of the current position
         pos = pos + 1 < lowest_insert ? pos + 1 : lowest_insert;
     }
     for (int i = 0; i < k; i++) ids[qi * k + i] = i < size ? list[i].id : -1;

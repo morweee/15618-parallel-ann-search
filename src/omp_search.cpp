@@ -29,8 +29,8 @@ static int thread_id() {
 #endif
 }
 
-// Serial reference: search every query with one Searcher and keep all result ids.
-// ids has q.n * k entries; query i's results go in ids[i * k .. i * k + k).
+// Serial reference: one Searcher for every query, all result ids kept
+// Query i's results go in ids[i * k .. i * k + k)
 static RunResult run_serial(const Graph &g, const FloatVecs &base, const FloatVecs &q,
                             const IntVecs &gt, int L, int k, std::vector<int32_t> &ids) {
     RunResult r;
@@ -46,22 +46,22 @@ static RunResult run_serial(const Graph &g, const FloatVecs &base, const FloatVe
     return r;
 }
 
-// Parallel version: same searches, spread over `threads` threads.
-// Queries are handed over `batch` at a time, and a batch must finish before the next
-// one starts (like a server answering one batch of requests at a time).
-// With batch = q.n, all queries are searched in one parallel loop.
+// Parallel version: same searches, spread over `threads` threads
+// Queries go out `batch` at a time, like a server answering one batch of requests
+// Each batch finishes before the next starts
+// batch = q.n searches all queries in one parallel loop
 static RunResult run_omp(const Graph &g, const FloatVecs &base, const FloatVecs &q,
                          const IntVecs &gt, int L, int k, int threads, size_t batch,
                          std::vector<int32_t> &ids) {
     RunResult r;
-    // One Searcher per thread, created before timing: each has its own visited array
-    // (g.n entries, 4 MB) and candidate list, so threads never share search state.
+    // One Searcher per thread, created before timing
+    // Each has its own visited array (g.n entries, 4 MB) and candidate list
     std::vector<Searcher> searchers;
     searchers.reserve(threads);
     for (int t = 0; t < threads; t++) searchers.emplace_back(g, base);
 
-    // Queries take different numbers of steps, so dynamic scheduling balances the load.
-    // Each query writes only its own slice of ids, so no locking is needed.
+    // Dynamic scheduling: queries take different numbers of steps
+    // No locking: each query writes only its own slice of ids
     double recall_sum = 0, t0 = now_sec();
     for (size_t start = 0; start < q.n; start += batch) {
         long end = (long)std::min(q.n, start + batch);
@@ -78,8 +78,8 @@ static RunResult run_omp(const Graph &g, const FloatVecs &base, const FloatVecs 
     return r;
 }
 
-// Number of queries whose k result ids differ from the reference.
-// Each query runs the same serial search, so this should be 0.
+// Number of queries whose k result ids differ from the reference
+// Expected 0: every query runs the same serial search
 static long count_mismatches(const std::vector<int32_t> &a, const std::vector<int32_t> &b, int k) {
     long bad = 0;
     for (size_t i = 0; i < a.size(); i += k)
@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    // What to run in each mode. "All queries" is written as batch = q.n.
+    // What each mode runs (batch = q.n means all queries)
     std::vector<int> Ls, thread_counts;
     std::vector<size_t> batches;
     if (mode == "scaling") {

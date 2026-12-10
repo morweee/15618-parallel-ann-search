@@ -22,7 +22,7 @@ struct Searcher {
 
     Searcher(const Graph &g, const FloatVecs &base) : g(g), base(base), visited(g.n, 0) {}
 
-    // Writes the k nearest found ids (sorted) into out. Requires k <= L.
+    // Writes the k nearest found ids into out, sorted (needs k <= L)
     void search(const float *q, int L, int k, int32_t *out) {
         if (++stamp == 0) {  // counter wrapped: reset once every 2^32 queries
             std::fill(visited.begin(), visited.end(), 0);
@@ -48,7 +48,7 @@ struct Searcher {
                 float d = l2sq(q, base.row(v), base.d);
                 dist_count++;
                 if ((int)list.size() == L && d >= list.back().dist) continue;
-                // Insert in sorted position.
+                // Insert in sorted position
                 size_t i = list.size();
                 list.push_back({d, v, false});
                 while (i > 0 && list[i - 1].dist > d) { list[i] = list[i - 1]; i--; }
@@ -56,7 +56,7 @@ struct Searcher {
                 if ((int)list.size() > L) list.pop_back();
                 if (i < lowest_insert) lowest_insert = i;
             }
-            // Continue from the closest unexpanded candidate.
+            // Continue from the closest unexpanded candidate
             pos = std::min(pos + 1, lowest_insert);
         }
         for (int i = 0; i < k; i++) out[i] = i < (int)list.size() ? list[i].id : -1;

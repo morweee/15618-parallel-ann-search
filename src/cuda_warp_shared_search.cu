@@ -24,14 +24,14 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
                                     int32_t entry, const float *queries, size_t dim,
                                     int count, int L, size_t bitmap_words,
                                     uint32_t *bitmaps, int32_t *ids) {
-    // One list of L + 1 candidates per warp in the block; the launch sets the size (see launch below).
+    // One list of L + 1 candidates per warp, sized at launch
     extern __shared__ Candidate lists[];
 
     size_t qi = (size_t)blockIdx.x * (blockDim.x / warp_width) + threadIdx.x / warp_width;
     int lane = threadIdx.x % warp_width;
     if (qi >= (size_t)count) return;
 
-    // Only used with LANE_TIMING; otherwise STAMP() is 0 and the compiler drops them.
+    // Lane timing only, compiled away without LANE_TIMING
     [[maybe_unused]] long long t_start = STAMP();
     long long t_select = 0, t_visit = 0, t_insert = 0;
     int dists = 1, expansions = 0;
@@ -42,7 +42,7 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
     float dist = warp_l2sq(q, base + (size_t)entry * dim, dim, lane);
     int size = 1, pos = 0;
 
-    // Lane 0 owns the search state and broadcasts work to the warp.
+    // Lane 0 owns the search state and broadcasts work to the warp
     if (lane == 0) {
         mark_visited(visited, entry);
         list[0] = {dist, entry, false};
@@ -99,9 +99,8 @@ __global__ void search_warps_shared(const float *base, const int32_t *adj, int w
 static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, int L, int block) {
     int warps = block / warp_width;  // one warp per query
     int blocks = (count - 1) / warps + 1;
-    // Shared memory per block: one list per warp, sized for this L (1.5 KB at L = 60, block 64).
-    // Above 48 KB (large L on GIST1M with 8 warps per block) CUDA needs explicit permission,
-    // up to the GPU's per-block limit (64 KB on the RTX 2080).
+    // Shared memory per block: one list per warp, sized for this L (1.5 KB at L = 60, block 64)
+    // Over 48 KB needs an explicit opt-in, up to 64 KB per block on the RTX 2080
     size_t shared_bytes = (size_t)warps * (L + 1) * sizeof(Candidate);
     if (shared_bytes > 48 * 1024) {
         int max_bytes = 0;

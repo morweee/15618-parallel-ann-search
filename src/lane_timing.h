@@ -17,7 +17,7 @@ struct LaneTiming {
 };
 __device__ LaneTiming *lane_timing;
 
-// Device array with room for `count` queries' timings, made larger when a launch needs more.
+// Device buffer for `count` queries' timings, grown when a launch needs more
 static LaneTiming *lane_timing_buffer(int count) {
     static LaneTiming *timing = nullptr;
     static int capacity = 0;
@@ -30,7 +30,7 @@ static LaneTiming *lane_timing_buffer(int count) {
     return timing;
 }
 
-// Print one summary line per launch, and append it to $LANE_TIMING_CSV if that is set.
+// One summary line per launch, also appended to $LANE_TIMING_CSV if set
 static void report_lane_timing(const LaneTiming *dev, int count, int L, int block) {
     std::vector<LaneTiming> t(count);
     CUDA(cudaDeviceSynchronize());

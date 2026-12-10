@@ -8,18 +8,16 @@
 #include <string>
 #include <vector>
 
-// Vector files (.fvecs / .ivecs): each row is an int32 dim, then dim values.
-// Float vectors (base vectors, queries) and int vectors (true neighbor ids) are
-// loaded the same way; only the value type differs.
+// Vector files (.fvecs / .ivecs): each row is an int32 dim, then dim values
 
-// Float vectors, stored one after another: vector i starts at data[i * d].
+// Float vectors stored back to back: vector i starts at data[i * d]
 struct FloatVecs {
     std::vector<float> data;
     size_t n = 0, d = 0;
     const float *row(size_t i) const { return data.data() + i * d; }
 };
 
-// Int vectors (ground truth): row i holds the true neighbor ids of query i.
+// Int vectors (ground truth): row i holds the true neighbor ids of query i
 struct IntVecs {
     std::vector<int32_t> data;
     size_t n = 0, d = 0;
@@ -51,7 +49,7 @@ inline FloatVecs read_fvecs(const std::string &path) {
     return m;
 }
 
-// Same as read_fvecs, for int32 values.
+// Same as read_fvecs, for int32 values
 inline IntVecs read_ivecs(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
     if (!f) { std::perror(path.c_str()); std::exit(1); }
@@ -77,8 +75,8 @@ inline IntVecs read_ivecs(const std::string &path) {
     return m;
 }
 
-// Bottom-layer graph: fixed-width adjacency, padded with -1.
-// File layout: int32 n, int32 width, int32 entry, then n * width int32 neighbor ids.
+// Bottom-layer graph: fixed-width adjacency, padded with -1
+// File layout: int32 n, int32 width, int32 entry, then n * width int32 neighbor ids
 struct Graph {
     int32_t n = 0, width = 0, entry = 0;
     std::vector<int32_t> adj;
@@ -109,11 +107,11 @@ inline Graph read_graph(const std::string &path) {
     return g;
 }
 
-// Squared Euclidean distance. In the CPU programs (built with -fopenmp-simd), `omp simd` lets the
-// compiler add up 8 terms at a time with AVX2, in a different order than one by one. CUDA builds skip
-// the pragma: the GPU thread-per-query kernel and the serial reference in gpu_driver.h add the terms one
-// by one, as before. On SIFT1M every term and partial sum is a whole number below 2^24, so the order
-// does not change any distance; on GIST1M it can change the last bits.
+// Squared Euclidean distance
+// CPU builds: omp simd adds 8 terms at a time, in a different order
+// CUDA builds: pragma skipped, terms added one by one
+// SIFT1M: order never matters (whole numbers below 2^24)
+// GIST1M: the last bits may differ
 #ifdef __CUDACC__
 __host__ __device__
 #endif
@@ -126,7 +124,7 @@ inline float l2sq(const float *a, const float *b, size_t d) {
     return s;
 }
 
-// Fraction of the first k true neighbors that appear in result[0..k).
+// Fraction of the first k true neighbors that appear in result[0..k)
 inline double recall_at_k(const int32_t *result, const int32_t *truth, int k) {
     int hit = 0;
     for (int i = 0; i < k; i++)
@@ -140,7 +138,8 @@ inline double now_sec() {
     return duration<double>(steady_clock::now().time_since_epoch()).count();
 }
 
-// "60,100" -> {60, 100}. L lists are given on the command line so each dataset can use its own.
+// "60,100" -> {60, 100}
+// Lets each dataset pass its own L list
 inline std::vector<int> parse_ints(const std::string &s) {
     std::vector<int> v;
     size_t start = 0;
@@ -153,8 +152,9 @@ inline std::vector<int> parse_ints(const std::string &s) {
     return v;
 }
 
-// Batch sizes for experiment B, ending with n (all queries). 800 is all GIST1M test queries, so
-// both datasets have a batch of 800 for experiment C; sizes of n or more are left out.
+// Batch sizes for experiment B, ending with n (all queries)
+// 800 = all GIST1M test queries, the common batch for experiment C
+// Sizes of n or more are dropped
 inline std::vector<size_t> batch_sizes(size_t n) {
     std::vector<size_t> b;
     for (int s : {1, 32, 256, 800, 1024})

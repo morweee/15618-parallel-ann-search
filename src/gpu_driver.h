@@ -62,7 +62,7 @@ static T *device_array(size_t count) {
 }
 
 
-// Device buffers, sized once for the largest batch and the largest L.
+// Device buffers, sized once for the largest batch and the largest L
 struct GpuBuffers {
     float *base, *queries;
     int32_t *adj, *ids;
@@ -71,7 +71,7 @@ struct GpuBuffers {
     size_t bitmap_words;
 };
 
-// Each version provides this: launch its kernel on the first `count` queries in d.queries.
+// Supplied by each version: launch its kernel on the first `count` queries
 typedef void (*LaunchFn)(const GpuBuffers &d, const Graph &g, size_t dim, int count, int L, int block);
 
 struct GpuResult {
@@ -81,7 +81,8 @@ struct GpuResult {
     size_t mismatches = 0;
 };
 
-// Search the first `n` queries, `batch` at a time. A batch must finish before the next starts.
+// Search the first `n` queries, `batch` at a time
+// Each batch finishes before the next starts
 static GpuResult run_gpu(LaunchFn launch, const GpuBuffers &d, const Graph &g, const FloatVecs &q,
                          const IntVecs &gt, const std::vector<int32_t> &ref, size_t n, size_t batch,
                          int L, int block, std::vector<int32_t> &ids, cudaEvent_t start, cudaEvent_t stop) {
@@ -110,7 +111,8 @@ static GpuResult run_gpu(LaunchFn launch, const GpuBuffers &d, const Graph &g, c
     return r;
 }
 
-// How full a launch makes the GPU, from the occupancy API (profile mode; ncu measures the rest).
+// How full a launch makes the GPU (occupancy API, profile mode only)
+// ncu measures the rest
 struct Occupancy {
     int sms, regs_per_thread, blocks_per_sm;
     double theoretical_pct;  // resident warps per SM / maximum warps per SM
@@ -137,8 +139,9 @@ static Occupancy occupancy(const void *kernel, int block, int threads_per_query,
     return o;
 }
 
-// The whole program; `name` is "thread" or "warp" (used in output and the default CSV name).
-// `kernel` and `threads_per_query` (1 or 32) are only used for the occupancy columns in profile mode.
+// The whole program, shared by all versions
+// `name` (thread, warp, warp_shared) labels the output and default CSV
+// `kernel` and `threads_per_query` only feed the profile-mode occupancy columns
 static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn launch,
                     const void *kernel, int threads_per_query) {
     if (argc < 3) {
@@ -166,7 +169,7 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
         return 1;
     }
 
-    // What to run in each experiment. "All queries" is written as batch = q.n.
+    // What each experiment runs (batch = q.n means all queries)
     std::vector<int> Ls, blocks;
     std::vector<size_t> batches;
     if (exp == "check") {
@@ -195,7 +198,8 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
     const bool profiling = exp == "profile";
     const int repeats = profiling ? 1 : 5;  // keep the fastest run (GHC GPUs are shared)
 
-    // Upload the base vectors and graph once; size the per-query buffers for the largest batch.
+    // Upload base vectors and graph once
+    // Per-query buffers sized for the largest batch
     GpuBuffers d;
     d.bitmap_words = ((size_t)g.n + 31) / 32;
     size_t capacity = *std::max_element(batches.begin(), batches.end());
@@ -237,14 +241,14 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
         for (int block : blocks) {
             for (size_t batch : batches) {
                 if (batch > q.n) continue;  // fewer queries than this batch size (q.n is also in the list)
-                // Small batches run one after another, so timing all queries would take minutes
-                // (one thread-per-query batch of 1 takes tens of ms). Time a prefix instead.
+                // Time a prefix of max(256, 4 * batch) queries
+                // All queries would take minutes at small batches
                 size_t n = profiling ? batch : std::min(q.n, std::max<size_t>(256, batch * 4));
                 if (!profiling) {
-                    // Warm up before timing every setting: the first launch pays one-time CUDA setup
-                    // costs, and while the CPU computes the serial reference the idle GPU lowers its
-                    // clock. Short runs (30-60 ms) then measured 13-22% slow, so keep the GPU busy
-                    // with this same setting for at least 0.5 s first.
+                    // Warm up each setting for at least 0.5 s before timing
+                    // First launch pays one-time CUDA setup costs
+                    // Idle GPU downclocks while the CPU computes the serial reference
+                    // Without warm-up, short runs (30-60 ms) measured 13-22% slow
                     double warm_start = now_sec();
                     do run_gpu(launch, d, g, q, gt, ref, n, batch, L, block, ids, start, stop);
                     while (now_sec() - warm_start < 0.5);
