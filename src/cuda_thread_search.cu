@@ -18,7 +18,10 @@ __global__ void search_threads(const float *base, const int32_t *adj, int width,
 
     int size = 1, pos = 0;
     while (pos < size) {
-        if (list[pos].expanded) { pos++; continue; }
+        if (list[pos].expanded) {
+            pos++;
+            continue;
+        }
         list[pos].expanded = true;
         const int32_t *neighbors = adj + (size_t)list[pos].id * width;
         int lowest_insert = size;
@@ -30,9 +33,19 @@ __global__ void search_threads(const float *base, const int32_t *adj, int width,
             if (i < lowest_insert) lowest_insert = i;
         }
         // New candidates may land ahead of the current position
-        pos = pos + 1 < lowest_insert ? pos + 1 : lowest_insert;
+        if (pos + 1 < lowest_insert) {
+            pos = pos + 1;
+        } else {
+            pos = lowest_insert;
+        }
     }
-    for (int i = 0; i < k; i++) ids[qi * k + i] = i < size ? list[i].id : -1;
+    for (int i = 0; i < k; i++) {
+        if (i < size) {
+            ids[qi * k + i] = list[i].id;
+        } else {
+            ids[qi * k + i] = -1;
+        }
+    }
 }
 
 static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, int L, int block) {
@@ -41,4 +54,6 @@ static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, i
                                       d.bitmap_words, d.visited, d.candidates, d.ids);
 }
 
-int main(int argc, char **argv) { return gpu_main(argc, argv, "thread", launch, (const void *)search_threads, 1); }
+int main(int argc, char **argv) {
+    return gpu_main(argc, argv, "thread", launch, (const void *)search_threads, 1);
+}

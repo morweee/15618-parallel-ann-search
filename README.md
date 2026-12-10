@@ -11,9 +11,9 @@ small batches.
 
 ## Reports
 
-- [Project Proposal](proposal.md) ([PDF](proposal.pdf))
-- [Milestone Report](milestone.md) ([PDF](milestone.pdf))
-- Final Report, Dec 10
+- [Project Proposal](proposal.pdf)
+- [Milestone Report](milestone.pdf)
+- [Final Report](final_report.pdf)
 
 ## Versions
 

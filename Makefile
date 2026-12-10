@@ -174,12 +174,6 @@ lane-timing: bin/cuda_warp_lane_timing bin/cuda_warp_shared_lane_timing
 profile-summary:
 	python3 tools/profile_summary.py $(OUT)/profile $(LANE_CSV) $(OUT)/profile_summary_M$(M)_ef$(EFC)_test.csv
 
-# Report PDFs, e.g. make milestone.pdf (needs pandoc and xelatex)
-%.pdf: %.md docs/pdf-style.tex docs/pdf-filter.lua
-	pandoc $< -o $@ --pdf-engine=xelatex -V geometry:margin=1in -V mainfont=Helvetica \
-	  -V colorlinks=true -V urlcolor=blue -V linkcolor=blue \
-	  -H docs/pdf-style.tex --lua-filter=docs/pdf-filter.lua
-
 clean:
 	rm -rf bin
 

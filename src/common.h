@@ -26,9 +26,15 @@ struct IntVecs {
 
 inline FloatVecs read_fvecs(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) { std::perror(path.c_str()); std::exit(1); }
+    if (!f) {
+        std::perror(path.c_str());
+        std::exit(1);
+    }
     int32_t dim;
-    if (std::fread(&dim, 4, 1, f) != 1) { std::fprintf(stderr, "%s: empty\n", path.c_str()); std::exit(1); }
+    if (std::fread(&dim, 4, 1, f) != 1) {
+        std::fprintf(stderr, "%s: empty\n", path.c_str());
+        std::exit(1);
+    }
     std::fseek(f, 0, SEEK_END);
     size_t bytes = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
@@ -52,9 +58,15 @@ inline FloatVecs read_fvecs(const std::string &path) {
 // Same as read_fvecs, for int32 values
 inline IntVecs read_ivecs(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) { std::perror(path.c_str()); std::exit(1); }
+    if (!f) {
+        std::perror(path.c_str());
+        std::exit(1);
+    }
     int32_t dim;
-    if (std::fread(&dim, 4, 1, f) != 1) { std::fprintf(stderr, "%s: empty\n", path.c_str()); std::exit(1); }
+    if (std::fread(&dim, 4, 1, f) != 1) {
+        std::fprintf(stderr, "%s: empty\n", path.c_str());
+        std::exit(1);
+    }
     std::fseek(f, 0, SEEK_END);
     size_t bytes = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
@@ -85,7 +97,10 @@ struct Graph {
 
 inline void write_graph(const std::string &path, const Graph &g) {
     FILE *f = std::fopen(path.c_str(), "wb");
-    if (!f) { std::perror(path.c_str()); std::exit(1); }
+    if (!f) {
+        std::perror(path.c_str());
+        std::exit(1);
+    }
     int32_t hdr[3] = {g.n, g.width, g.entry};
     std::fwrite(hdr, 4, 3, f);
     std::fwrite(g.adj.data(), 4, g.adj.size(), f);
@@ -94,10 +109,16 @@ inline void write_graph(const std::string &path, const Graph &g) {
 
 inline Graph read_graph(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) { std::perror(path.c_str()); std::exit(1); }
+    if (!f) {
+        std::perror(path.c_str());
+        std::exit(1);
+    }
     Graph g;
     int32_t hdr[3];
-    if (std::fread(hdr, 4, 3, f) != 3) { std::fprintf(stderr, "%s: bad header\n", path.c_str()); std::exit(1); }
+    if (std::fread(hdr, 4, 3, f) != 3) {
+        std::fprintf(stderr, "%s: bad header\n", path.c_str());
+        std::exit(1);
+    }
     g.n = hdr[0]; g.width = hdr[1]; g.entry = hdr[2];
     g.adj.resize((size_t)g.n * g.width);
     if (std::fread(g.adj.data(), 4, g.adj.size(), f) != g.adj.size()) {
@@ -120,7 +141,10 @@ inline float l2sq(const float *a, const float *b, size_t d) {
 #ifndef __CUDACC__
 #pragma omp simd reduction(+ : s)
 #endif
-    for (size_t i = 0; i < d; i++) { float t = a[i] - b[i]; s += t * t; }
+    for (size_t i = 0; i < d; i++) {
+        float t = a[i] - b[i];
+        s += t * t;
+    }
     return s;
 }
 
@@ -129,7 +153,10 @@ inline double recall_at_k(const int32_t *result, const int32_t *truth, int k) {
     int hit = 0;
     for (int i = 0; i < k; i++)
         for (int j = 0; j < k; j++)
-            if (result[i] == truth[j]) { hit++; break; }
+            if (result[i] == truth[j]) {
+                hit++;
+                break;
+            }
     return (double)hit / k;
 }
 

@@ -31,7 +31,10 @@ int main(int argc, char **argv) {
 
     const int k = 10;
     FILE *out = std::fopen(csv.c_str(), "w");
-    if (!out) { std::perror(csv.c_str()); return 1; }
+    if (!out) {
+        std::perror(csv.c_str());
+        return 1;
+    }
     std::fprintf(out, "L,recall_at_10,avg_dist_computations,qps_1thread\n");
     std::printf("%5s %10s %12s %10s\n", "L", "recall@10", "dists/query", "QPS");
 

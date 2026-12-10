@@ -218,7 +218,10 @@ static int gpu_main(int argc, char **argv, const std::string &name, LaunchFn lau
     CUDA(cudaEventCreate(&stop));
 
     FILE *out = std::fopen(csv.c_str(), "w");
-    if (!out) { std::perror(csv.c_str()); return 1; }
+    if (!out) {
+        std::perror(csv.c_str());
+        return 1;
+    }
     std::fprintf(out, "L,block_size,batch,queries,recall_at_10,qps,kernel_qps,avg_batch_latency_ms,mismatched_queries%s\n",
                  profiling ? ",sms,regs_per_thread,blocks_per_sm,theoretical_occupancy_pct,grid_blocks,sms_busy,"
                              "waves,useful_thread_pct" : "");

@@ -50,7 +50,10 @@ static void report_lane_timing(const LaneTiming *dev, int count, int L, int bloc
                 dists / count, total / count, totals[count / 2], totals[count - 1]);
     if (const char *path = std::getenv("LANE_TIMING_CSV")) {
         FILE *f = std::fopen(path, "a");
-        if (!f) { std::perror(path); return; }
+        if (!f) {
+            std::perror(path);
+            return;
+        }
         std::fseek(f, 0, SEEK_END);  // some C libraries report 0 for a new append stream
         if (std::ftell(f) == 0) {
             std::fprintf(f, "L,block_size,batch,idle_pct,select_pct,visited_pct,insert_pct,dists_per_query,"

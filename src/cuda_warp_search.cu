@@ -83,7 +83,13 @@ __global__ void search_warps(const float *base, const int32_t *adj, int width,
         if (lane == 0) pos = next;
     }
     if (lane == 0) {
-        for (int i = 0; i < k; i++) ids[qi * k + i] = i < size ? list[i].id : -1;
+        for (int i = 0; i < k; i++) {
+            if (i < size) {
+                ids[qi * k + i] = list[i].id;
+            } else {
+                ids[qi * k + i] = -1;
+            }
+        }
 #ifdef LANE_TIMING
         lane_timing[qi] = {STAMP() - t_start, t_select, t_visit, t_insert, dists, expansions};
 #endif
@@ -104,4 +110,6 @@ static void launch(const GpuBuffers &d, const Graph &g, size_t dim, int count, i
 #endif
 }
 
-int main(int argc, char **argv) { return gpu_main(argc, argv, "warp", launch, (const void *)search_warps, warp_width); }
+int main(int argc, char **argv) {
+    return gpu_main(argc, argv, "warp", launch, (const void *)search_warps, warp_width);
+}

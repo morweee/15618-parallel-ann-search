@@ -84,7 +84,10 @@ static long count_mismatches(const std::vector<int32_t> &a, const std::vector<in
     long bad = 0;
     for (size_t i = 0; i < a.size(); i += k)
         for (int j = 0; j < k; j++)
-            if (a[i + j] != b[i + j]) { bad++; break; }
+            if (a[i + j] != b[i + j]) {
+                bad++;
+                break;
+            }
     return bad;
 }
 
@@ -140,7 +143,10 @@ int main(int argc, char **argv) {
     const int repeats = 3;  // keep the fastest run (GHC machines are shared)
 
     FILE *out = std::fopen(csv.c_str(), "w");
-    if (!out) { std::perror(csv.c_str()); return 1; }
+    if (!out) {
+        std::perror(csv.c_str());
+        return 1;
+    }
     std::fprintf(out, "L,threads,batch,recall_at_10,avg_dist_computations,qps,"
                       "avg_batch_latency_ms,speedup_vs_serial,mismatched_queries\n");
 

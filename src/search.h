@@ -37,7 +37,10 @@ struct Searcher {
 
         size_t pos = 0;  // every candidate before pos has been expanded
         while (pos < list.size()) {
-            if (list[pos].expanded) { pos++; continue; }
+            if (list[pos].expanded) {
+                pos++;
+                continue;
+            }
             list[pos].expanded = true;
             const int32_t *nb = g.neighbors(list[pos].id);
             size_t lowest_insert = list.size();
@@ -51,7 +54,10 @@ struct Searcher {
                 // Insert in sorted position
                 size_t i = list.size();
                 list.push_back({d, v, false});
-                while (i > 0 && list[i - 1].dist > d) { list[i] = list[i - 1]; i--; }
+                while (i > 0 && list[i - 1].dist > d) {
+                    list[i] = list[i - 1];
+                    i--;
+                }
                 list[i] = {d, v, false};
                 if ((int)list.size() > L) list.pop_back();
                 if (i < lowest_insert) lowest_insert = i;
@@ -59,6 +65,12 @@ struct Searcher {
             // Continue from the closest unexpanded candidate
             pos = std::min(pos + 1, lowest_insert);
         }
-        for (int i = 0; i < k; i++) out[i] = i < (int)list.size() ? list[i].id : -1;
+        for (int i = 0; i < k; i++) {
+            if (i < (int)list.size()) {
+                out[i] = list[i].id;
+            } else {
+                out[i] = -1;
+            }
+        }
     }
 };
