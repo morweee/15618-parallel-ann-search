@@ -5,7 +5,7 @@
 
 We parallelized graph-based approximate nearest-neighbor search (beam search on the bottom layer of
 an HNSW graph) with OpenMP on an 8-core Intel CPU and with CUDA on an NVIDIA RTX 2080 (GHC machines),
-and compared three ways of mapping queries onto the GPU. For batches of hundreds of queries, our best
+and compared three ways of mapping queries onto the GPU. For a batch of 800 queries, our best
 GPU version is 6.5 to 7.5 times faster than 8 CPU threads, but the CPU is faster for single queries and
 small batches.
 
@@ -25,7 +25,8 @@ small batches.
 | GPU, warp per query | `src/cuda_warp_search.cu` | one warp per query: 32 lanes share each distance, lane 0 updates the candidate list |
 | GPU, warp per query, shared-memory list | `src/cuda_warp_shared_search.cu` | same, with each warp's candidate list in shared memory |
 
-All versions return the same neighbors as the serial search at the same list size `L`.
+Every run is checked against the serial search query by query. All match, except one GIST1M query
+at L = 80 in the warp versions (a different summation order); recall is the same.
 
 ## Results
 
